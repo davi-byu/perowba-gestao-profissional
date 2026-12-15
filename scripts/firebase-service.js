@@ -135,6 +135,39 @@ const canReadCollection = (role, stateKey) => {
 };
 
 
+// Permissões de escrita espelhadas de firebase/firestore.rules.
+// Evita que alterações locais de coleções não autorizadas pelo perfil
+// contaminem um lote e façam operações válidas falharem em conjunto.
+const canWriteCollection = (role, stateKey) => {
+
+  const normalizedRole =
+    String(role || "")
+      .trim()
+      .toLowerCase();
+
+  const writeRoles = {
+    products: ["admin", "gerente", "estoquista"],
+    customers: ["admin", "gerente", "vendedor"],
+    suppliers: ["admin", "gerente", "estoquista"],
+    stockMovements: ["admin", "gerente", "estoquista"],
+    financialEntries: ["admin", "gerente", "financeiro"],
+    cashSessions: ["admin", "gerente", "vendedor", "financeiro"],
+    // A regra permite criar auditoria para qualquer usuário ativo
+    // da empresa, mas não permite atualizar ou excluir eventos existentes.
+    audit: ["admin", "gerente", "vendedor", "estoquista", "financeiro"]
+  };
+
+  return (writeRoles[stateKey] || []).includes(normalizedRole);
+};
+
+// Estas coleções são append-only nas regras atuais do Firestore.
+// Um evento já existente nunca deve ser regravado com set(merge:true).
+const CREATE_ONLY_SYNC_KEYS = new Set([
+  "stockMovements",
+  "audit"
+]);
+
+
 // =========================================================
 // FUNÇÕES AUXILIARES
 // =========================================================
@@ -1028,137 +1061,90 @@ export class FirebaseService {
       0;
 
 
+    const pendingPaths = [];
+
     // =======================================================
     // CONFIGURAÇÕES DA EMPRESA
     // =======================================================
 
     if (
-      stable(
-        state.settings
-      ) !==
-      stable(
-        this.snapshots.settings
-      )
+      role === "admin" &&
+      stable(state.settings) !== stable(this.snapshots.settings)
     ) {
-
       batch.set(
-        doc(
-          this.db,
-          "empresas",
-          this.companyId
-        ),
-
-        clone(
-          state.settings
-        ),
-
-        {
-          merge:
-            true
-        }
+        doc(this.db, "empresas", this.companyId),
+        clone(state.settings),
+        { merge: true }
       );
 
-
-      operations +=
-        1;
+      pendingPaths.push(`empresas/${this.companyId}`);
+      operations += 1;
     }
-
 
     // =======================================================
     // COLEÇÕES SINCRONIZÁVEIS
     // =======================================================
 
-    for (
-      const stateKey of
-      DIRECT_SYNC_KEYS
-    ) {
+    for (const stateKey of DIRECT_SYNC_KEYS) {
 
-      // Produtos são somente leitura para vendedor.
-      if (
-        role === "vendedor" &&
-        stateKey === "products"
-      ) {
+      // Nunca inclua no lote uma coleção que as regras não autorizam
+      // este perfil a gravar. Operações específicas (ex.: vendas e
+      // movimentações protegidas) continuam usando Cloud Functions.
+      if (!canWriteCollection(role, stateKey)) {
         continue;
       }
 
+      const firestoreName = COLLECTION_MAP[stateKey];
+      const previous = this.snapshots[stateKey] || new Map();
 
-      const firestoreName =
-        COLLECTION_MAP[
-          stateKey
-        ];
+      for (const item of state[stateKey] || []) {
+        if (!item?.id) continue;
 
+        const previousItem = previous.get(item.id);
+        if (stable(item) === stable(previousItem)) continue;
 
-      const previous =
-        this.snapshots[
-          stateKey
-        ] ||
-        new Map();
-
-
-      for (
-        const item of
-        state[stateKey] ||
-        []
-      ) {
-
-        if (!item?.id) {
-
+        // As regras de estoque e auditoria autorizam CREATE, não UPDATE.
+        // Não tente regravar documentos existentes nessas coleções.
+        if (CREATE_ONLY_SYNC_KEYS.has(stateKey) && previousItem) {
+          console.warn(
+            `[Perowba Sync] Alteração ignorada em coleção somente de criação: ${stateKey}/${item.id}`
+          );
           continue;
         }
 
-
-        if (
-          stable(
-            item
-          ) ===
-          stable(
-            previous.get(
-              item.id
-            )
-          )
-        ) {
-
-          continue;
-        }
-
+        const documentPath = `empresas/${this.companyId}/${firestoreName}/${item.id}`;
 
         batch.set(
-          doc(
-            this.db,
-            "empresas",
-            this.companyId,
-            firestoreName,
-            item.id
-          ),
-
-          clone(
-            item
-          ),
-
-          {
-            merge:
-              true
-          }
+          doc(this.db, "empresas", this.companyId, firestoreName, item.id),
+          clone(item),
+          { merge: true }
         );
 
-
-        operations +=
-          1;
+        pendingPaths.push(documentPath);
+        operations += 1;
       }
     }
 
-
-    if (
-      operations > 0
-    ) {
-
-      await batch.commit();
+    if (operations > 0) {
+      try {
+        await batch.commit();
+      } catch (error) {
+        // O commit em lote é atômico: uma única permissão recusada
+        // cancela todas as gravações. Registre os caminhos envolvidos
+        // para facilitar o diagnóstico sem abrir as regras de segurança.
+        console.error("[Perowba Sync] Falha ao confirmar lote do Firestore", {
+          role,
+          companyId: this.companyId,
+          operationCount: operations,
+          paths: pendingPaths,
+          code: error?.code || null,
+          message: error?.message || String(error)
+        });
+        throw error;
+      }
     }
 
-
-    this.captureSnapshots(
-      state
-    );
+    this.captureSnapshots(state);
   }
 
 

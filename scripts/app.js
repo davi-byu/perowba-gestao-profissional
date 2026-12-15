@@ -5983,6 +5983,11 @@ if (
       );
     }
 
+    // Fotografia exata do estado enviado. Se outra ação alterar o estado
+    // enquanto a sincronização estiver pendente, não restaure uma cópia
+    // antiga por cima dessa operação posterior.
+    const stateSubmitted = structuredClone(state);
+
     try {
       // O sucesso só é informado depois que o Firebase confirmar a gravação.
       await saveState();
@@ -5998,19 +6003,29 @@ if (
         error
       );
 
-      // Desfaz a alteração otimista para que o valor antigo não fique
-      // aparentando estar salvo quando a nuvem recusou a operação.
-      state = stateBeforeSave;
+      // Só restaura o estado anterior se ninguém tiver feito outra
+      // alteração desde o envio. Isso impede que uma falha atrasada
+      // apague um cadastro/ajuste iniciado logo em seguida.
+      const noLaterChanges =
+        JSON.stringify(state) === JSON.stringify(stateSubmitted);
 
-      try {
-        localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify(stateBeforeSave)
-        );
-      } catch (storageError) {
-        console.error(
-          "Não foi possível restaurar o armazenamento local:",
-          storageError
+      if (noLaterChanges) {
+        state = stateBeforeSave;
+
+        try {
+          localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify(stateBeforeSave)
+          );
+        } catch (storageError) {
+          console.error(
+            "Não foi possível restaurar o armazenamento local:",
+            storageError
+          );
+        }
+      } else {
+        console.warn(
+          "O estado local não foi revertido porque existem alterações posteriores aguardando sincronização."
         );
       }
 
