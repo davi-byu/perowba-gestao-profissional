@@ -1816,6 +1816,11 @@
             </span>
 
             <span>
+              <kbd>F3</kbd>
+              Limpar consulta
+            </span>
+
+            <span>
               <kbd>F4</kbd>
               Quantidade
             </span>
@@ -1832,11 +1837,12 @@
 
           </div>
           <section class="card pdv-stock-lookup-card" style="margin:14px 0">
-            <div class="card-header"><h2>Consultar estoque</h2></div>
+            <div class="card-header"><h2>Consultar produto</h2></div>
             <div class="card-body">
               <div class="pdv-stock-lookup-row">
                 <input id="pdv-stock-query" type="search" autocomplete="off" placeholder="Digite nome, SKU ou código de barras">
                 <button id="pdv-stock-lookup" class="btn secondary" type="button">Consultar</button>
+                <button id="clear-pdv-stock-lookup" class="btn danger" type="button">Limpar</button>
                 <button id="open-camera-stock-lookup" class="btn secondary" type="button">📷 Escanear</button>
               </div>
               <div id="pdv-stock-lookup-result" aria-live="polite"></div>
@@ -2841,6 +2847,13 @@ if (
       renderPdvStockLookup(product, query);
     };
     $("#pdv-stock-lookup")?.addEventListener("click", lookupPdvStock);
+    const clearPdvStockLookup = () => {
+      const queryInput = $("#pdv-stock-query");
+      const result = $("#pdv-stock-lookup-result");
+      if (queryInput) { queryInput.value = ""; queryInput.focus(); }
+      if (result) result.innerHTML = "";
+    };
+    $("#clear-pdv-stock-lookup")?.addEventListener("click", clearPdvStockLookup);
     $("#pdv-stock-query")?.addEventListener("keydown", event => { if (event.key === "Enter") lookupPdvStock(); });
 
     const openCameraButton =
@@ -3531,6 +3544,7 @@ if (
         const functionShortcut =
           [
             "F2",
+            "F3",
             "F4",
             "F8",
             "F10"
@@ -3596,6 +3610,20 @@ if (
 
           searchInput.select();
 
+          return;
+        }
+
+
+        // ===================================================
+        // F3 - LIMPAR CONSULTA DE PRODUTO
+        // ===================================================
+
+        if (key === "F3") {
+          const queryInput = $("#pdv-stock-query");
+          const result = $("#pdv-stock-lookup-result");
+          if (queryInput) queryInput.value = "";
+          if (result) result.innerHTML = "";
+          queryInput?.focus();
           return;
         }
 

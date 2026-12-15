@@ -2666,6 +2666,9 @@ tr:last-child td {
   flex: 1 1 220px;
   min-width: 0;
 }
+.pdv-stock-lookup-row #clear-pdv-stock-lookup {
+  white-space: nowrap;
+}
 .pdv-stock-result {
   display: grid;
   gap: 6px;
