@@ -3294,14 +3294,42 @@ if (
               onScanError
             );
           } catch (firstCameraError) {
-            // Alguns navegadores móveis não aceitam facingMode.
-            // Nesse caso, tenta selecionar uma câmera pelo identificador.
-            const cameras = await window.Html5Qrcode.getCameras();
-            if (!cameras || !cameras.length) throw firstCameraError;
+            // Após uma falha de start, a instância pode ficar parcialmente
+            // inicializada. Limpamos e criamos outra antes da tentativa alternativa.
+            try {
+              await scanner.clear();
+            } catch (clearError) {
+              console.warn("Não foi possível limpar a primeira tentativa da câmera:", clearError);
+            }
+
+            let cameras;
+            try {
+              cameras = await window.Html5Qrcode.getCameras();
+            } catch (enumerationError) {
+              const detail = firstCameraError?.name || firstCameraError?.message || "falha desconhecida";
+              throw new Error(
+                `A câmera traseira não iniciou (${detail}). Não foi possível listar as câmeras: ${
+                  enumerationError?.name || enumerationError?.message || "erro desconhecido"
+                }.`
+              );
+            }
+
+            if (!cameras || !cameras.length) {
+              throw new Error(
+                `O navegador não encontrou nenhuma câmera disponível. Erro inicial: ${
+                  firstCameraError?.name || firstCameraError?.message || "falha desconhecida"
+                }.`
+              );
+            }
+
             const backCamera = cameras.find(camera =>
               /back|rear|environment|traseira|externa/i.test(camera.label || "")
             ) || cameras[cameras.length - 1];
-            await scanner.start(
+
+            // Instância nova evita reutilizar um leitor que falhou ao iniciar.
+            const fallbackScanner = new window.Html5Qrcode("camera-reader");
+            cameraScanner = fallbackScanner;
+            await fallbackScanner.start(
               backCamera.id,
               scanConfig,
               onDecoded,
@@ -3352,16 +3380,25 @@ if (
                   <span>⚠️</span>
                   <strong>Não foi possível abrir a câmera</strong>
                   <small>
-                    ${escapeHTML(error?.message || "Verifique a permissão da câmera e tente novamente.")}
-                    Confira também se o navegador tem permissão para usar a câmera.
+                    ${escapeHTML(
+                      [
+                        error?.name && error.name !== "Error" ? `Código: ${error.name}.` : "",
+                        error?.message || "O navegador não informou o motivo técnico.",
+                        "Confira se a câmera não está sendo usada por outro aplicativo e tente novamente."
+                      ].filter(Boolean).join(" ")
+                    )}
                   </small>
                 </div>
               `;
           }
 
 
+          const cameraErrorLabel = error?.name && error.name !== "Error"
+            ? `${error.name}: `
+            : "";
+
           toast(
-            error?.message || "Não foi possível acessar a câmera. Verifique as permissões do navegador."
+            `${cameraErrorLabel}${error?.message || "Não foi possível acessar a câmera. Consulte o aviso na janela do leitor."}`
           );
 
         } finally {
