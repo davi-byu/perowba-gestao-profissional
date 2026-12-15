@@ -2935,122 +2935,71 @@ if (
     // CARREGAR BIBLIOTECA DO LEITOR
     // =======================================================
 
-    const loadCameraLibrary =
-      () => {
+    const loadCameraLibrary = () => {
+      if (window.Html5Qrcode) return Promise.resolve();
 
-        if (
-          window.Html5Qrcode
-        ) {
-          return Promise.resolve();
-        }
-
-
-        if (
-          window.__perowbaBarcodeLibraryPromise
-        ) {
-          return window.__perowbaBarcodeLibraryPromise;
-        }
-
-
-        window.__perowbaBarcodeLibraryPromise =
-          new Promise(
-            (
-              resolve,
-              reject
-            ) => {
-
-              const existingScript =
-                document.querySelector(
-                  'script[data-perowba-barcode-library="true"]'
-                );
-
-
-              if (
-                existingScript
-              ) {
-
-                if (
-                  window.Html5Qrcode
-                ) {
-                  resolve();
-                  return;
-                }
-
-
-                existingScript.addEventListener(
-                  "load",
-                  () => {
-                    resolve();
-                  },
-                  {
-                    once: true
-                  }
-                );
-
-
-                existingScript.addEventListener(
-                  "error",
-                  () => {
-
-                    window.__perowbaBarcodeLibraryPromise =
-                      null;
-
-                    reject(
-                      new Error(
-                        "Falha ao carregar biblioteca do leitor."
-                      )
-                    );
-                  },
-                  {
-                    once: true
-                  }
-                );
-
-
-                return;
-              }
-
-
-              const script =
-                document.createElement(
-                  "script"
-                );
-
-
-              script.dataset.perowbaBarcodeLibrary = "true";
-              const libraryUrls = [
-                "https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js",
-                "https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"
-              ];
-              let libraryAttempt = 0;
-              const tryLoadLibrary = () => {
-                script.src = libraryUrls[libraryAttempt];
-                script.onload = () => {
-                  if (window.Html5Qrcode) {
-                    resolve();
-                    return;
-                  }
-                  script.onerror();
-                };
-                script.onerror = () => {
-                  libraryAttempt += 1;
-                  if (libraryAttempt < libraryUrls.length) {
-                    tryLoadLibrary();
-                    return;
-                  }
-                  window.__perowbaBarcodeLibraryPromise = null;
-                  reject(new Error("Não foi possível carregar a biblioteca do leitor. Verifique sua conexão com a internet."));
-                };
-              };
-              tryLoadLibrary();
-              document.head.appendChild(script);
-            }
-          );
-
-
+      if (window.__perowbaBarcodeLibraryPromise) {
         return window.__perowbaBarcodeLibraryPromise;
-      };
+      }
 
+      window.__perowbaBarcodeLibraryPromise = new Promise((resolve, reject) => {
+        const urls = [
+          "https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js",
+          "https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"
+        ];
+        let index = 0;
+
+        const loadNext = () => {
+          if (window.Html5Qrcode) {
+            resolve();
+            return;
+          }
+          if (index >= urls.length) {
+            window.__perowbaBarcodeLibraryPromise = null;
+            reject(new Error("Não foi possível carregar o leitor. Verifique a conexão com a internet e tente novamente."));
+            return;
+          }
+
+          const old = document.querySelector('script[data-perowba-barcode-library="true"]');
+          if (old) old.remove();
+
+          const script = document.createElement("script");
+          script.dataset.perowbaBarcodeLibrary = "true";
+          script.src = urls[index++];
+          script.async = true;
+
+          const timeout = setTimeout(() => {
+            script.onload = script.onerror = null;
+            script.remove();
+            loadNext();
+          }, 12000);
+
+          script.onload = () => {
+            clearTimeout(timeout);
+            if (window.Html5Qrcode) resolve();
+            else loadNext();
+          };
+
+          script.onerror = () => {
+            clearTimeout(timeout);
+            script.remove();
+            loadNext();
+          };
+
+          document.head.appendChild(script);
+        };
+
+        loadNext();
+      });
+
+      return window.__perowbaBarcodeLibraryPromise;
+    };
+
+    // Pré-carrega a biblioteca enquanto a tela é utilizada. Assim, ao tocar
+    // no botão no celular, a abertura da câmera não depende do download do CDN.
+    loadCameraLibrary().catch(error => {
+      console.warn('Leitor de código de barras ainda não carregado:', error);
+    });
 
     // =======================================================
     // PARAR CAMERA
@@ -3296,7 +3245,7 @@ if (
         try {
 
           if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-            throw new Error("A câmera exige um endereço HTTPS e permissão do navegador. Abra o sistema pelo link seguro do Firebase Hosting.");
+            throw new Error("A câmera exige HTTPS e permissão do navegador. Abra o Perowba Gestão pelo GitHub Pages ou outro endereço HTTPS.");
           }
 
           await loadCameraLibrary();
@@ -3330,32 +3279,35 @@ if (
             scanner;
 
 
-          await scanner.start(
+          const scanConfig = { fps: 10, disableFlip: false };
+          const onDecoded = decodedText => handleCameraBarcode(decodedText);
+          const onScanError = () => {
+            // Erros normais de leitura de cada quadro são ignorados.
+          };
 
-            {
-              facingMode:
-                "environment"
-            },
-
-            {
-              fps: 10
-            },
-
-            decodedText => {
-
-              handleCameraBarcode(
-                decodedText
-              );
-
-            },
-
-            () => {
-
-              // Falhas normais de leitura de cada quadro
-              // são ignoradas enquanto procuramos o código.
-
-            }
-          );
+          try {
+            // Preferência pela câmera traseira em celulares.
+            await scanner.start(
+              { facingMode: { ideal: "environment" } },
+              scanConfig,
+              onDecoded,
+              onScanError
+            );
+          } catch (firstCameraError) {
+            // Alguns navegadores móveis não aceitam facingMode.
+            // Nesse caso, tenta selecionar uma câmera pelo identificador.
+            const cameras = await window.Html5Qrcode.getCameras();
+            if (!cameras || !cameras.length) throw firstCameraError;
+            const backCamera = cameras.find(camera =>
+              /back|rear|environment|traseira|externa/i.test(camera.label || "")
+            ) || cameras[cameras.length - 1];
+            await scanner.start(
+              backCamera.id,
+              scanConfig,
+              onDecoded,
+              onScanError
+            );
+          }
 
 
         } catch (error) {
