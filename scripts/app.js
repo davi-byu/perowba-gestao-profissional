@@ -8051,7 +8051,15 @@ if (
           if (matchingVariant) $("#stock-size").value = matchingVariant.size;
           toast(`Produto localizado: ${product.name}`);
         } else toast(`Código não encontrado: ${code}`);
+
+        // O leitor é removido após a leitura; preserve a posição da consulta
+        // para evitar que o navegador role a página até o campo de pesquisa.
+        const previousScrollY = window.scrollY;
         await close();
+        requestAnimationFrame(() => {
+          window.scrollTo({ top: previousScrollY, left: 0, behavior: "auto" });
+          requestAnimationFrame(() => window.scrollTo({ top: previousScrollY, left: 0, behavior: "auto" }));
+        });
       }, () => {});
     } catch (error) {
       console.error("Leitor do estoque:", error);
@@ -8071,9 +8079,16 @@ if (
           </div>
 
           <div class="card-body">
-            <div class="stock-product-search-row" style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
-              <input id="stock-product-search" type="search" placeholder="Pesquisar produto por nome, SKU ou código" style="flex:1;min-width:180px">
-              <button id="stock-search-camera" type="button" class="btn secondary">📷 Escanear</button>
+            <div class="stock-search-disclosure" id="stock-search-disclosure">
+              <button id="stock-search-toggle" class="stock-search-toggle" type="button" aria-expanded="false" aria-controls="stock-search-panel">
+                <span>🔎 Pesquisar produto</span><span class="stock-search-chevron" aria-hidden="true">⌄</span>
+              </button>
+              <div id="stock-search-panel" class="stock-search-panel">
+                <div class="stock-product-search-row">
+                  <input id="stock-product-search" type="search" placeholder="Pesquisar produto por nome, SKU ou código" style="flex:1;min-width:180px">
+                  <button id="stock-search-camera" type="button" class="btn secondary">📷 Escanear</button>
+                </div>
+              </div>
             </div>
             <div id="stock-search-feedback" class="muted" style="margin-bottom:10px" aria-live="polite"></div>
             <form id="stock-form" class="form-grid two-columns">
@@ -8240,6 +8255,16 @@ if (
     };
     $("#stock-product").addEventListener("change", updateStockSizeOptions);
     updateStockSizeOptions();
+
+    const stockSearchToggle = $("#stock-search-toggle");
+    const stockSearchDisclosure = $("#stock-search-disclosure");
+    stockSearchToggle?.addEventListener("click", () => {
+      const expanded = stockSearchDisclosure.classList.toggle("is-open");
+      stockSearchToggle.setAttribute("aria-expanded", String(expanded));
+      if (expanded && window.matchMedia("(max-width: 700px)").matches) {
+        requestAnimationFrame(() => $("#stock-product-search")?.focus({ preventScroll: true }));
+      }
+    });
 
     const filterStockProducts = query => {
       const term = String(query || "").trim().toLowerCase();

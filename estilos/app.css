@@ -1569,9 +1569,88 @@ tr:last-child td {
     border-radius: 14px;
   }
 
-  .camera-reader,
+  .camera-reader {
+    height: 190px;
+    min-height: 190px;
+    max-height: 190px;
+  }
+
+  .camera-reader video {
+    width: 100% !important;
+    height: 190px !important;
+    max-height: 190px !important;
+    object-fit: cover;
+  }
+
+  .camera-reader canvas {
+    max-height: 190px !important;
+  }
+
   .camera-placeholder {
-    min-height: 260px;
+    min-height: 190px;
+  }
+}
+
+/* Pesquisa de estoque recolhível em telas pequenas */
+.stock-search-disclosure {
+  margin-bottom:  12px;
+}
+
+.stock-search-toggle {
+  display: none;
+}
+
+.stock-product-search-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 700px) {
+  .stock-search-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--border, #dbe2ea);
+    border-radius: 10px;
+    background: var(--surface, #fff);
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .stock-search-chevron {
+    font-size: 1.25rem;
+    transition: transform .2s ease;
+  }
+
+  .stock-search-disclosure.is-open .stock-search-chevron {
+    transform: rotate(180deg);
+  }
+
+  .stock-search-panel {
+    display: none;
+    padding-top: 10px;
+  }
+
+  .stock-search-disclosure.is-open .stock-search-panel {
+    display: block;
+  }
+
+  .stock-product-search-row {
+    flex-direction: column;
+  }
+
+  .stock-product-search-row input,
+  .stock-product-search-row button {
+    width: 100%;
+    min-width: 0 !important;
   }
 }
 
