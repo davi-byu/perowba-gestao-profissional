@@ -8,7 +8,31 @@
   const DEFAULT_PERMISSION_CONFIG = { roles: [], users: {} };
   function loadPermissionConfig() { try { return { ...DEFAULT_PERMISSION_CONFIG, ...JSON.parse(localStorage.getItem(PERMISSIONS_KEY) || "{}") }; } catch { return { ...DEFAULT_PERMISSION_CONFIG }; } }
   let permissionConfig = loadPermissionConfig();
-  function savePermissionConfig() { localStorage.setItem(PERMISSIONS_KEY, JSON.stringify(permissionConfig)); }
+  function savePermissionConfig() {
+    localStorage.setItem(PERMISSIONS_KEY, JSON.stringify(permissionConfig));
+    if (cloudEnabled()) {
+      window.firebaseService.savePermissionConfig(permissionConfig).catch(error => {
+        console.error("Falha ao sincronizar cargos e permissões:", error);
+        toast(error.message || "Não foi possível sincronizar as permissões com o Firebase.");
+      });
+    }
+  }
+
+  async function loadCloudPermissionConfig() {
+    if (!cloudEnabled()) return;
+    try {
+      const config = await window.firebaseService.loadPermissionConfig();
+      permissionConfig = {
+        roles: Array.isArray(config.roles) ? config.roles : [],
+        users: config.users && typeof config.users === "object" ? config.users : {}
+      };
+      localStorage.setItem(PERMISSIONS_KEY, JSON.stringify(permissionConfig));
+    } catch (error) {
+      console.error("Falha ao carregar cargos e permissões do Firebase:", error);
+      permissionConfig = loadPermissionConfig();
+      toast("Não foi possível carregar as permissões compartilhadas. Verifique as regras do Firestore.");
+    }
+  }
   function effectivePermissions(user) {
     if (!user) return [];
     if (user.role === "admin") return Object.keys(PERMISSION_MODULES);
@@ -10951,7 +10975,7 @@ if (
       savePermissionConfig();
       logAudit("ATUALIZAR", "Permissões de usuário", `${target.name}: ${permissions.join(", ")}`, before, { role: target.role, permissions });
       saveState();
-      toast("Ajustes salvos neste navegador. A aplicação no Firebase será feita na próxima etapa.");
+      toast("Ajustes salvos e enviados para o Firebase.");
       renderUsers();
     }));
 
@@ -10967,7 +10991,7 @@ if (
       savePermissionConfig();
       logAudit("CRIAR", "Cargo personalizado", `${name}: ${permissions.join(", ")}`);
       saveState();
-      toast("Cargo criado neste navegador. A sincronização será configurada na etapa Firebase.");
+      toast("Cargo criado e sincronizado com o Firebase.");
       renderUsers();
     });
     $$('[data-delete-role]').forEach(button => button.addEventListener("click", () => {
@@ -11933,6 +11957,7 @@ if (
             currentUser =
               profile;
 
+            await loadCloudPermissionConfig();
 
             registrationInProgress =
               false;
@@ -12363,6 +12388,7 @@ if (
               currentUser =
                 profile;
 
+              await loadCloudPermissionConfig();
               showApp();
 
             } catch (error) {

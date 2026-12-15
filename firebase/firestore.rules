@@ -261,6 +261,18 @@ service cloud.firestore {
 
 
       // ===================================================
+      // CARGOS E PERMISSÕES PERSONALIZADAS
+      // ===================================================
+
+      match /permissoes/{configId} {
+        allow read: if sameCompany(companyId);
+        allow create, update: if sameCompany(companyId)
+          && hasRole(['admin']);
+        allow delete: if false;
+      }
+
+
+      // ===================================================
       // CONTADORES
       // ===================================================
 

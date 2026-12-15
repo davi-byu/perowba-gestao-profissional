@@ -17,7 +17,8 @@ import {
   collection,
   query,
   where,
-  writeBatch
+  writeBatch,
+  setDoc
 } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
 
 import {
@@ -481,6 +482,36 @@ export class FirebaseService {
 
 
     return profile;
+  }
+
+
+  // =========================================================
+  // CARGOS E PERMISSÕES DA EMPRESA
+  // =========================================================
+
+  async loadPermissionConfig() {
+    if (!this.companyId) return { roles: [], users: {} };
+    const snapshot = await getDoc(doc(this.db, "empresas", this.companyId, "permissoes", "config"));
+    if (!snapshot.exists()) return { roles: [], users: {} };
+    const data = snapshot.data() || {};
+    return {
+      roles: Array.isArray(data.roles) ? data.roles : [],
+      users: data.users && typeof data.users === "object" ? data.users : {}
+    };
+  }
+
+  async savePermissionConfig(config) {
+    if (!this.companyId || !this.profile || this.profile.role !== "admin") {
+      throw new Error("Somente o administrador pode salvar cargos e permissões.");
+    }
+    const safeConfig = {
+      roles: Array.isArray(config?.roles) ? config.roles : [],
+      users: config?.users && typeof config.users === "object" ? config.users : {},
+      updatedAt: new Date().toISOString(),
+      updatedBy: this.profile.id
+    };
+    await setDoc(doc(this.db, "empresas", this.companyId, "permissoes", "config"), safeConfig);
+    return safeConfig;
   }
 
 
