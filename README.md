@@ -46,3 +46,6 @@ Essas credenciais não existem automaticamente no Firebase. No modo Firebase, cr
 ## Aviso
 
 Não use dados comerciais reais antes de configurar regras, funções, App Check, backups, testes de concorrência e um projeto de produção separado.
+
+## Cargos e permissões — etapa 1
+Consulte `ETAPA1-CARGOS-PERMISSOES.md`. Esta entrega contém a interface inicial; a persistência multiusuário e a aplicação das permissões nas regras/Cloud Functions serão concluídas na etapa Firebase.

@@ -3,6 +3,20 @@
 
   const STORAGE_KEY = "perowba_gestao_v1";
   const SESSION_KEY = "perowba_session_v1";
+  const PERMISSIONS_KEY = "perowba_permissions_v1";
+  const PERMISSION_MODULES = { dashboard: "Painel", pdv: "PDV / Vendas", produtos: "Produtos", estoque: "Estoque", clientes: "Clientes", fornecedores: "Fornecedores", compras: "Compras", caixa: "Caixa", financeiro: "Financeiro", relatorios: "Relatórios", usuarios: "Usuários", auditoria: "Auditoria", configuracoes: "Configurações" };
+  const DEFAULT_PERMISSION_CONFIG = { roles: [], users: {} };
+  function loadPermissionConfig() { try { return { ...DEFAULT_PERMISSION_CONFIG, ...JSON.parse(localStorage.getItem(PERMISSIONS_KEY) || "{}") }; } catch { return { ...DEFAULT_PERMISSION_CONFIG }; } }
+  let permissionConfig = loadPermissionConfig();
+  function savePermissionConfig() { localStorage.setItem(PERMISSIONS_KEY, JSON.stringify(permissionConfig)); }
+  function effectivePermissions(user) {
+    if (!user) return [];
+    if (user.role === "admin") return Object.keys(PERMISSION_MODULES);
+    const override = permissionConfig.users[user.id];
+    if (override?.permissions) return override.permissions;
+    const custom = permissionConfig.roles.find(role => role.id === user.role);
+    return custom?.permissions || (routeRoles[user.role] ? Object.keys(routeRoles).filter(route => routeRoles[route].includes(user.role)) : []);
+  }
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
   const uid = (prefix = "id") => `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -60,6 +74,7 @@
     const cart = state.cart || [];
     const fresh = await window.firebaseService.refreshState();
     state = { ...initialState(), ...fresh, cart };
+    permissionConfig = loadPermissionConfig();
   }
 
   const routeRoles = {
@@ -79,7 +94,7 @@
   };
 
   function canAccessRoute(route) {
-    return Boolean(currentUser && routeRoles[route]?.includes(currentUser.role));
+    return Boolean(currentUser && (currentUser.role === "admin" || effectivePermissions(currentUser).includes(route)));
   }
 
   const routes = {
@@ -10308,7 +10323,21 @@ if (
         const actions = [];
 
         if (isAdmin) {
-
+          actions.push(`
+            <details style="min-width:210px"><summary style="cursor:pointer;color:#2563eb">Permissões</summary>
+            <div style="padding:10px;border:1px solid #dbe3ee;border-radius:8px;margin-top:6px;background:#fff;color:#172033">
+              <label style="display:block;font-size:12px">Cargo
+                <select data-user-role="${escapeHTML(user.id)}" style="width:100%;margin:4px 0 10px">
+                  ${[...[["admin","Administrador"],["gerente","Gerente"],["vendedor","Vendedor"],["estoquista","Estoquista"],["financeiro","Financeiro"]], ...permissionConfig.roles.map(role=>[role.id,role.name])].map(([value,label])=>`<option value="${escapeHTML(value)}" ${user.role===value?"selected":""}>${escapeHTML(label)}</option>`).join("")}
+                </select>
+              </label>
+              <strong style="font-size:12px">Ajustes individuais</strong>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:8px 0">
+                ${Object.entries(PERMISSION_MODULES).filter(([key])=>key!=="usuarios"&&key!=="configuracoes").map(([key,label])=>`<label style="font-size:12px;display:flex;gap:4px;align-items:center"><input type="checkbox" data-user-permission="${escapeHTML(user.id)}" value="${key}" ${(permissionConfig.users[user.id]?.permissions || effectivePermissions(user)).includes(key)?"checked":""}>${label}</label>`).join("")}
+              </div>
+              <button type="button" class="btn primary small-btn" data-save-user-permissions="${escapeHTML(user.id)}">Salvar acesso</button>
+            </div></details>
+          `);
           actions.push(`
             <button
               class="btn warning small-btn"
@@ -10435,6 +10464,7 @@ if (
                     <option value="financeiro">
                       Financeiro
                     </option>
+                    ${permissionConfig.roles.map(role => `<option value="${escapeHTML(role.id)}">${escapeHTML(role.name)}</option>`).join("")}
 
                   </select>
                 </label>
@@ -10522,12 +10552,27 @@ if (
       </div>
 
 
-      <article
-        class="card"
-        style="margin-top:18px">
+      ${isAdmin ? `
+      <article class="card" style="margin-top:18px">
+        <div class="card-header"><h2>Cargos personalizados e permissões</h2></div>
+        <div class="card-body">
+          <div class="warning-box" style="margin-bottom:14px">Etapa de preparação: estas configurações ficam salvas neste navegador. A sincronização entre usuários e a aplicação das regras de segurança serão ativadas na próxima etapa do Firebase.</div>
+          <form id="custom-role-form" class="form-grid">
+            <label>Nome do novo cargo<input id="custom-role-name" required maxlength="50" placeholder="Ex.: Supervisor"></label>
+            <div><strong style="display:block;margin-bottom:8px">Permissões do cargo</strong><div class="form-grid two-columns">
+              ${Object.entries(PERMISSION_MODULES).map(([key,label]) => `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="custom-role-permission" value="${key}" ${["dashboard","produtos","relatorios"].includes(key)?"checked":""}> ${label}</label>`).join("")}
+            </div></div>
+            <div class="form-actions"><button class="btn primary" type="submit">Criar cargo</button></div>
+          </form>
+          <div style="margin-top:18px"><strong>Cargos criados</strong>
+            ${permissionConfig.roles.length ? permissionConfig.roles.map(role => `<div class="card" style="padding:12px;margin-top:8px;display:flex;justify-content:space-between;gap:12px;align-items:center"><div><strong>${escapeHTML(role.name)}</strong><div style="color:#64748b;font-size:13px">${role.permissions.map(key=>PERMISSION_MODULES[key]).filter(Boolean).join(", ") || "Sem permissões"}</div></div><button class="btn danger small-btn" type="button" data-delete-role="${escapeHTML(role.id)}">Excluir</button></div>`).join("") : `<p style="color:#64748b">Nenhum cargo personalizado criado.</p>`}
+          </div>
+        </div>
+      </article>
+      ` : ""}
 
-        <div class="card-header">
-          <h2>Usuários</h2>
+      <article class="card" style="margin-top:18px">
+        <div class="card-header"><h2>Usuários</h2>
         </div>
 
         <div class="table-wrap">
@@ -10564,9 +10609,7 @@ if (
                       </td>
 
                       <td>
-                        ${escapeHTML(
-                          user.role
-                        )}
+                        ${escapeHTML(permissionConfig.roles.find(role => role.id === user.role)?.name || ({admin:"Administrador",gerente:"Gerente",vendedor:"Vendedor",estoquista:"Estoquista",financeiro:"Financeiro"}[user.role] || user.role))}
                       </td>
 
                       <td>
@@ -10895,6 +10938,49 @@ if (
           )
       );
 
+
+    $$('[data-save-user-permissions]').forEach(button => button.addEventListener("click", () => {
+      if (!isAdmin) return toast("Somente administradores podem alterar permissões.");
+      const target = state.users.find(user => user.id === button.dataset.saveUserPermissions);
+      if (!target || target.id === currentUser.id) return toast("Não é possível alterar as próprias permissões por aqui.");
+      const roleSelect = $(`[data-user-role="${target.id}"]`);
+      const before = { role: target.role, override: permissionConfig.users[target.id] || null };
+      target.role = roleSelect?.value || target.role;
+      const permissions = $$(`[data-user-permission="${target.id}"]:checked`).map(input => input.value);
+      permissionConfig.users[target.id] = { permissions };
+      savePermissionConfig();
+      logAudit("ATUALIZAR", "Permissões de usuário", `${target.name}: ${permissions.join(", ")}`, before, { role: target.role, permissions });
+      saveState();
+      toast("Ajustes salvos neste navegador. A aplicação no Firebase será feita na próxima etapa.");
+      renderUsers();
+    }));
+
+    $("#custom-role-form")?.addEventListener("submit", event => {
+      event.preventDefault();
+      if (!isAdmin) return toast("Somente administradores podem criar cargos.");
+      const name = $("#custom-role-name").value.trim();
+      if (!name) return;
+      if (["admin","gerente","vendedor","estoquista","financeiro"].includes(name.toLowerCase()) || permissionConfig.roles.some(role => role.name.toLowerCase() === name.toLowerCase())) return toast("Já existe um cargo com esse nome.");
+      const permissions = $$('input[name="custom-role-permission"]:checked').map(input => input.value);
+      const role = { id: `custom_${uid("role")}`, name, permissions };
+      permissionConfig.roles.push(role);
+      savePermissionConfig();
+      logAudit("CRIAR", "Cargo personalizado", `${name}: ${permissions.join(", ")}`);
+      saveState();
+      toast("Cargo criado neste navegador. A sincronização será configurada na etapa Firebase.");
+      renderUsers();
+    });
+    $$('[data-delete-role]').forEach(button => button.addEventListener("click", () => {
+      if (!isAdmin) return toast("Somente administradores podem excluir cargos.");
+      const role = permissionConfig.roles.find(item => item.id === button.dataset.deleteRole);
+      if (!role) return;
+      if (state.users.some(user => user.role === role.id)) return toast("Este cargo está atribuído a um funcionário. Reatribua o funcionário antes de excluir.");
+      permissionConfig.roles = permissionConfig.roles.filter(item => item.id !== role.id);
+      savePermissionConfig();
+      logAudit("EXCLUIR", "Cargo personalizado", role.name);
+      saveState();
+      renderUsers();
+    }));
 
     const resetDialog =
       $("#reset-password-dialog");
