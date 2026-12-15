@@ -2823,8 +2823,13 @@ if (
       const variation = String(product.scannedSize || "").trim();
       const variationData = variation ? (product.sizes || []).find(item => String(item.size) === variation) : null;
       const stock = variation ? Number(variationData?.stock || 0) : Number(product.stock || 0);
+      const availableSizes = Array.isArray(product.sizes)
+        ? product.sizes.filter(item => Number(item.stock || 0) > 0)
+        : [];
       const variationRows = Array.isArray(product.sizes) && product.sizes.length
-        ? `<div class="pdv-stock-variation-list">${product.sizes.map(item => `<span>${escapeHTML(String(item.size))}: <strong>${Number(item.stock || 0)}</strong></span>`).join("")}</div>`
+        ? (availableSizes.length
+            ? `<div class="pdv-stock-variation-list">${availableSizes.map(item => `<span>${escapeHTML(String(item.size))}: <strong>${Number(item.stock || 0)}</strong></span>`).join("")}</div>`
+            : `<small class="pdv-stock-no-variants">Nenhuma numeração com estoque disponível.</small>`)
         : "";
       target.innerHTML = `<div class="notice success pdv-stock-result"><strong>${escapeHTML(product.name)}</strong><span>SKU: ${escapeHTML(product.sku || "—")} • Código: ${escapeHTML(variationData?.barcode || product.barcode || code || "—")}</span><span>Preço: ${money(product.price)}</span><strong>Estoque ${variation ? `(${escapeHTML(variation)})` : "disponível"}: ${stock} unidade(s)</strong>${variationRows}</div>`;
     };
@@ -2922,6 +2927,9 @@ if (
     let lastCameraReadAt =
       0;
 
+    let cameraCodeResetTimer = null;
+    let cameraScanPurpose = "sale";
+
 
     // =======================================================
     // CARREGAR BIBLIOTECA DO LEITOR
@@ -3009,70 +3017,33 @@ if (
                 );
 
 
-              script.src =
-                "https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js";
-
-
-              script.integrity =
-                "sha512-r6rDA7W6ZeQhvl8S7yRVQUKVHdexq+GAlNkNNqVC7YyIV+NwqCTJe2hDWCiffTyRNOeGEzRRJ9ifvRm/HCzGYg==";
-
-
-              script.crossOrigin =
-                "anonymous";
-
-
-              script.referrerPolicy =
-                "no-referrer";
-
-
-              script.dataset.perowbaBarcodeLibrary =
-                "true";
-
-
-              script.addEventListener(
-                "load",
-                () => {
-
-                  if (
-                    window.Html5Qrcode
-                  ) {
-
+              script.dataset.perowbaBarcodeLibrary = "true";
+              const libraryUrls = [
+                "https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js",
+                "https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"
+              ];
+              let libraryAttempt = 0;
+              const tryLoadLibrary = () => {
+                script.src = libraryUrls[libraryAttempt];
+                script.onload = () => {
+                  if (window.Html5Qrcode) {
                     resolve();
-
-                  } else {
-
-                    window.__perowbaBarcodeLibraryPromise =
-                      null;
-
-                    reject(
-                      new Error(
-                        "Biblioteca carregada, mas Html5Qrcode não foi encontrado."
-                      )
-                    );
+                    return;
                   }
-                }
-              );
-
-
-              script.addEventListener(
-                "error",
-                () => {
-
-                  window.__perowbaBarcodeLibraryPromise =
-                    null;
-
-                  reject(
-                    new Error(
-                      "Não foi possível carregar a biblioteca do leitor."
-                    )
-                  );
-                }
-              );
-
-
-              document.head.appendChild(
-                script
-              );
+                  script.onerror();
+                };
+                script.onerror = () => {
+                  libraryAttempt += 1;
+                  if (libraryAttempt < libraryUrls.length) {
+                    tryLoadLibrary();
+                    return;
+                  }
+                  window.__perowbaBarcodeLibraryPromise = null;
+                  reject(new Error("Não foi possível carregar a biblioteca do leitor. Verifique sua conexão com a internet."));
+                };
+              };
+              tryLoadLibrary();
+              document.head.appendChild(script);
             }
           );
 
@@ -3324,6 +3295,10 @@ if (
 
         try {
 
+          if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+            throw new Error("A câmera exige um endereço HTTPS e permissão do navegador. Abra o sistema pelo link seguro do Firebase Hosting.");
+          }
+
           await loadCameraLibrary();
 
 
@@ -3425,8 +3400,8 @@ if (
                   <span>⚠️</span>
                   <strong>Não foi possível abrir a câmera</strong>
                   <small>
-                    Verifique a permissão da câmera e tente novamente.
-                    No celular, use o endereço HTTPS do GitHub Pages.
+                    ${escapeHTML(error?.message || "Verifique a permissão da câmera e tente novamente.")}
+                    Confira também se o navegador tem permissão para usar a câmera.
                   </small>
                 </div>
               `;
@@ -3434,7 +3409,7 @@ if (
 
 
           toast(
-            "Não foi possível acessar a câmera."
+            error?.message || "Não foi possível acessar a câmera. Verifique as permissões do navegador."
           );
 
         } finally {

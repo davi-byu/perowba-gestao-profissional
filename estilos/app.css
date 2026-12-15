@@ -2615,3 +2615,14 @@ tr:last-child td {
     grid-template-columns: 1fr 1fr !important;
   }
 }
+
+
+/* Ajustes da consulta de estoque e leitor: scanner apenas em dispositivos móveis. */
+#open-camera-stock-lookup { display: none !important; }
+@media (max-width: 900px) {
+  #open-camera-stock-lookup { display: inline-flex !important; align-items: center; justify-content: center; }
+}
+@media (hover: none) and (pointer: coarse) {
+  #open-camera-stock-lookup { display: inline-flex !important; align-items: center; justify-content: center; }
+}
+.pdv-stock-no-variants { color: #64748b; font-weight: 600; }
