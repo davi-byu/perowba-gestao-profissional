@@ -1,4 +1,4 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js";
+﻿import { initializeApp } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js";
 
 import {
   getAuth,
@@ -44,7 +44,7 @@ import {
 
 
 // =========================================================
-// MAPA DAS COLEÇÕES
+// MAPA DAS COLEÃ‡Ã•ES
 // =========================================================
 
 const COLLECTION_MAP = {
@@ -61,7 +61,7 @@ const COLLECTION_MAP = {
 
 
 // =========================================================
-// COLEÇÕES QUE PODEM SER SINCRONIZADAS DIRETAMENTE
+// COLEÃ‡Ã•ES QUE PODEM SER SINCRONIZADAS DIRETAMENTE
 // =========================================================
 
 const DIRECT_SYNC_KEYS = [
@@ -76,73 +76,56 @@ const DIRECT_SYNC_KEYS = [
 
 
 // =========================================================
-// PERMISSÕES DE LEITURA POR FUNÇÃO
+// PERMISSÃ•ES DE LEITURA POR FUNÃ‡ÃƒO
 // Deve permanecer em conformidade com firestore.rules
 // =========================================================
 
 const canReadCollection = (role, stateKey) => {
+  const normalizedRole = String(role || "")
+    .trim()
+    .toLowerCase();
 
-  const normalizedRole =
-    String(role || "")
-      .trim()
-      .toLowerCase();
+  const readRoles = {
+    products: ["admin", "gerente", "vendedor", "estoquista"],
+    customers: ["admin", "gerente", "vendedor"],
+    suppliers: ["admin", "gerente", "estoquista"],
+    sales: ["admin", "gerente", "vendedor"],
+    purchases: ["admin", "gerente", "estoquista", "financeiro"],
+    stockMovements: ["admin", "gerente", "estoquista"],
+    financialEntries: ["admin", "gerente", "financeiro"],
+    cashSessions: ["admin", "gerente", "vendedor", "financeiro"],
+    audit: ["admin"]
+  };
 
+  const builtInRoles = [
+    "admin",
+    "gerente",
+    "vendedor",
+    "estoquista",
+    "financeiro"
+  ];
 
-  // Vendedor recebe produtos e vendas pela Cloud Function segura.
+  // Cargos personalizados continuam sendo autorizados
+  // pelas regras efetivas do Firestore.
+  if (!builtInRoles.includes(normalizedRole)) {
+    return true;
+  }
+
+  // Vendedor consulta produtos e vendas pela Cloud Function.
   if (
     normalizedRole === "vendedor" &&
-    [
-      "products",
-      "sales"
-    ].includes(stateKey)
+    ["products", "sales"].includes(stateKey)
   ) {
     return false;
   }
 
-
-  // Somente administrador pode consultar auditoria.
-  if (stateKey === "audit") {
-
-    return normalizedRole === "admin";
-  }
-
-
-  // Compras.
-  if (stateKey === "purchases") {
-
-    return [
-      "admin",
-      "gerente",
-      "estoquista",
-      "financeiro"
-    ].includes(
-      normalizedRole
-    );
-  }
-
-
-  // Financeiro.
-  if (stateKey === "financialEntries") {
-
-    return [
-      "admin",
-      "gerente",
-      "financeiro"
-    ].includes(
-      normalizedRole
-    );
-  }
-
-
-  // As demais coleções possuem leitura para usuários
-  // ativos pertencentes à mesma empresa.
-  return true;
+  return (readRoles[stateKey] || []).includes(normalizedRole);
 };
 
 
-// Permissões de escrita espelhadas de firebase/firestore.rules.
-// Evita que alterações locais de coleções não autorizadas pelo perfil
-// contaminem um lote e façam operações válidas falharem em conjunto.
+// PermissÃµes de escrita espelhadas de firebase/firestore.rules.
+// Evita que alteraÃ§Ãµes locais de coleÃ§Ãµes nÃ£o autorizadas pelo perfil
+// contaminem um lote e faÃ§am operaÃ§Ãµes vÃ¡lidas falharem em conjunto.
 const canWriteCollection = (role, stateKey) => {
 
   const normalizedRole =
@@ -157,16 +140,16 @@ const canWriteCollection = (role, stateKey) => {
     stockMovements: ["admin", "gerente", "estoquista"],
     financialEntries: ["admin", "gerente", "financeiro"],
     cashSessions: ["admin", "gerente", "vendedor", "financeiro"],
-    // A regra permite criar auditoria para qualquer usuário ativo
-    // da empresa, mas não permite atualizar ou excluir eventos existentes.
+    // A regra permite criar auditoria para qualquer usuÃ¡rio ativo
+    // da empresa, mas nÃ£o permite atualizar ou excluir eventos existentes.
     audit: ["admin", "gerente", "vendedor", "estoquista", "financeiro"]
   };
 
   return (writeRoles[stateKey] || []).includes(normalizedRole);
 };
 
-// Estas coleções são append-only nas regras atuais do Firestore.
-// Um evento já existente nunca deve ser regravado com set(merge:true).
+// Estas coleÃ§Ãµes sÃ£o append-only nas regras atuais do Firestore.
+// Um evento jÃ¡ existente nunca deve ser regravado com set(merge:true).
 const CREATE_ONLY_SYNC_KEYS = new Set([
   "stockMovements",
   "audit"
@@ -174,7 +157,7 @@ const CREATE_ONLY_SYNC_KEYS = new Set([
 
 
 // =========================================================
-// FUNÇÕES AUXILIARES
+// FUNÃ‡Ã•ES AUXILIARES
 // =========================================================
 
 const clone = value =>
@@ -283,7 +266,7 @@ export class FirebaseService {
 
     // =======================================================
     // EMULADORES FIREBASE (SOMENTE DESENVOLVIMENTO LOCAL)
-    // O site publicado nunca será conectado aos emuladores.
+    // O site publicado nunca serÃ¡ conectado aos emuladores.
     // =======================================================
 
     const isLocalDevelopment =
@@ -361,7 +344,7 @@ export class FirebaseService {
 
 
   // =========================================================
-  // AUTENTICAÇÃO
+  // AUTENTICAÃ‡ÃƒO
   // =========================================================
 
   onAuth(callback) {
@@ -425,7 +408,7 @@ export class FirebaseService {
 
 
   // =========================================================
-  // PERFIL DO USUÁRIO
+  // PERFIL DO USUÃRIO
   // =========================================================
 
   async loadProfile(uid) {
@@ -453,7 +436,7 @@ export class FirebaseService {
 
 
       throw new Error(
-        `Falha ao carregar perfil do usuário: ${error.message}`
+        `Falha ao carregar perfil do usuÃ¡rio: ${error.message}`
       );
     }
 
@@ -461,7 +444,7 @@ export class FirebaseService {
     if (!snapshot.exists()) {
 
       throw new Error(
-        "Seu usuário existe no Authentication, mas ainda não possui perfil no Firestore."
+        "Seu usuÃ¡rio existe no Authentication, mas ainda nÃ£o possui perfil no Firestore."
       );
     }
 
@@ -475,7 +458,7 @@ export class FirebaseService {
     ) {
 
       throw new Error(
-        "Este usuário está desativado."
+        "Este usuÃ¡rio estÃ¡ desativado."
       );
     }
 
@@ -488,7 +471,7 @@ export class FirebaseService {
       name:
         data.name ||
         data.nome ||
-        "Usuário",
+        "UsuÃ¡rio",
 
       email:
         data.email ||
@@ -515,7 +498,7 @@ export class FirebaseService {
     if (!profile.companyId) {
 
       throw new Error(
-        "O perfil não possui companyId."
+        "O perfil nÃ£o possui companyId."
       );
     }
 
@@ -532,7 +515,7 @@ export class FirebaseService {
 
 
   // =========================================================
-  // CARGOS E PERMISSÕES DA EMPRESA
+  // CARGOS E PERMISSÃ•ES DA EMPRESA
   // =========================================================
 
   async loadPermissionConfig() {
@@ -549,7 +532,7 @@ export class FirebaseService {
       uid, Array.isArray(value?.permissions) ? value.permissions.filter(permission => typeof permission === "string") : []
     ]));
     // Migra automaticamente documentos criados na Etapa 2 para o formato
-    // indexado exigido pelas regras de segurança da Etapa 3.
+    // indexado exigido pelas regras de seguranÃ§a da Etapa 3.
     if (this.profile?.role === "admin" && (!data.rolePermissions || !data.userPermissions)) {
       await this.savePermissionConfig({ roles, users });
     }
@@ -558,7 +541,7 @@ export class FirebaseService {
 
   async savePermissionConfig(config) {
     if (!this.companyId || !this.profile || this.profile.role !== "admin") {
-      throw new Error("Somente o administrador pode salvar cargos e permissões.");
+      throw new Error("Somente o administrador pode salvar cargos e permissÃµes.");
     }
     const roles = Array.isArray(config?.roles) ? config.roles : [];
     const users = config?.users && typeof config.users === "object" ? config.users : {};
@@ -592,7 +575,7 @@ export class FirebaseService {
     if (!profile?.companyId) {
 
       throw new Error(
-        "Empresa do usuário não identificada."
+        "Empresa do usuÃ¡rio nÃ£o identificada."
       );
     }
 
@@ -690,7 +673,7 @@ export class FirebaseService {
     if (!companySnapshot.exists()) {
 
       throw new Error(
-        `A empresa ${this.companyId} ainda não foi criada no Firestore.`
+        `A empresa ${this.companyId} ainda nÃ£o foi criada no Firestore.`
       );
     }
 
@@ -743,7 +726,7 @@ export class FirebaseService {
 
 
     // =======================================================
-    // DEFINIR COLEÇÕES PERMITIDAS
+    // DEFINIR COLEÃ‡Ã•ES PERMITIDAS
     // =======================================================
 
     const permittedCollections =
@@ -760,7 +743,7 @@ export class FirebaseService {
 
 
     console.log(
-      "Coleções que serão carregadas:",
+      "ColeÃ§Ãµes que serÃ£o carregadas:",
       permittedCollections.map(
         (
           [
@@ -776,7 +759,7 @@ export class FirebaseService {
 
 
     // =======================================================
-    // CARREGAR COLEÇÕES UMA POR UMA
+    // CARREGAR COLEÃ‡Ã•ES UMA POR UMA
     // =======================================================
 
     const entries =
@@ -932,7 +915,7 @@ export class FirebaseService {
 
 
     // =======================================================
-    // CARREGAR USUÁRIOS
+    // CARREGAR USUÃRIOS
     // SOMENTE ADMIN
     // =======================================================
 
@@ -984,7 +967,7 @@ export class FirebaseService {
                 name:
                   data.name ||
                   data.nome ||
-                  "Usuário",
+                  "UsuÃ¡rio",
 
                 email:
                   data.email ||
@@ -1003,7 +986,7 @@ export class FirebaseService {
 
 
         console.log(
-          `OK: usuarios (${state.users.length} usuários)`
+          `OK: usuarios (${state.users.length} usuÃ¡rios)`
         );
 
       } catch (error) {
@@ -1038,7 +1021,7 @@ export class FirebaseService {
 
 
     console.log(
-      "PEROWBA - CARREGAMENTO CONCLUÍDO"
+      "PEROWBA - CARREGAMENTO CONCLUÃDO"
     );
 
     console.log(
@@ -1089,7 +1072,7 @@ export class FirebaseService {
 
 
   // =========================================================
-  // SINCRONIZAÇÃO COM FIRESTORE
+  // SINCRONIZAÃ‡ÃƒO COM FIRESTORE
   // =========================================================
 
   syncState(
@@ -1106,7 +1089,7 @@ export class FirebaseService {
       return Promise.resolve();
     }
 
-    // Congela o estado desta solicitação. Sem a cópia, uma alteração
+    // Congela o estado desta solicitaÃ§Ã£o. Sem a cÃ³pia, uma alteraÃ§Ã£o
     // posterior na tela poderia modificar os dados ainda aguardando a fila.
     const stateSnapshot = clone(state);
 
@@ -1118,14 +1101,14 @@ export class FirebaseService {
         )
     );
 
-    // Mantém a fila disponível para as próximas gravações, mas devolve
-    // a rejeição ao chamador atual para que a interface não informe sucesso.
+    // MantÃ©m a fila disponÃ­vel para as prÃ³ximas gravaÃ§Ãµes, mas devolve
+    // a rejeiÃ§Ã£o ao chamador atual para que a interface nÃ£o informe sucesso.
     this.syncChain = syncOperation.catch(error => {
       try {
         this.errorHandler(error);
       } catch (handlerError) {
         console.error(
-          "Erro ao tratar falha de sincronização:",
+          "Erro ao tratar falha de sincronizaÃ§Ã£o:",
           handlerError
         );
       }
@@ -1161,7 +1144,7 @@ export class FirebaseService {
     const pendingPaths = [];
 
     // =======================================================
-    // CONFIGURAÇÕES DA EMPRESA
+    // CONFIGURAÃ‡Ã•ES DA EMPRESA
     // =======================================================
 
     if (
@@ -1179,14 +1162,14 @@ export class FirebaseService {
     }
 
     // =======================================================
-    // COLEÇÕES SINCRONIZÁVEIS
+    // COLEÃ‡Ã•ES SINCRONIZÃVEIS
     // =======================================================
 
     for (const stateKey of DIRECT_SYNC_KEYS) {
 
-      // Nunca inclua no lote uma coleção que as regras não autorizam
-      // este perfil a gravar. Operações específicas (ex.: vendas e
-      // movimentações protegidas) continuam usando Cloud Functions.
+      // Nunca inclua no lote uma coleÃ§Ã£o que as regras nÃ£o autorizam
+      // este perfil a gravar. OperaÃ§Ãµes especÃ­ficas (ex.: vendas e
+      // movimentaÃ§Ãµes protegidas) continuam usando Cloud Functions.
       if (!canWriteCollection(role, stateKey)) {
         continue;
       }
@@ -1200,11 +1183,11 @@ export class FirebaseService {
         const previousItem = previous.get(item.id);
         if (stable(item) === stable(previousItem)) continue;
 
-        // As regras de estoque e auditoria autorizam CREATE, não UPDATE.
-        // Não tente regravar documentos existentes nessas coleções.
+        // As regras de estoque e auditoria autorizam CREATE, nÃ£o UPDATE.
+        // NÃ£o tente regravar documentos existentes nessas coleÃ§Ãµes.
         if (CREATE_ONLY_SYNC_KEYS.has(stateKey) && previousItem) {
           console.warn(
-            `[Perowba Sync] Alteração ignorada em coleção somente de criação: ${stateKey}/${item.id}`
+            `[Perowba Sync] AlteraÃ§Ã£o ignorada em coleÃ§Ã£o somente de criaÃ§Ã£o: ${stateKey}/${item.id}`
           );
           continue;
         }
@@ -1226,9 +1209,9 @@ export class FirebaseService {
       try {
         await batch.commit();
       } catch (error) {
-        // O commit em lote é atômico: uma única permissão recusada
-        // cancela todas as gravações. Registre os caminhos envolvidos
-        // para facilitar o diagnóstico sem abrir as regras de segurança.
+        // O commit em lote Ã© atÃ´mico: uma Ãºnica permissÃ£o recusada
+        // cancela todas as gravaÃ§Ãµes. Registre os caminhos envolvidos
+        // para facilitar o diagnÃ³stico sem abrir as regras de seguranÃ§a.
         console.error("[Perowba Sync] Falha ao confirmar lote do Firestore", {
           role,
           companyId: this.companyId,
@@ -1373,7 +1356,7 @@ export class FirebaseService {
 
 
   // =========================================================
-  // USUÁRIOS DA EMPRESA
+  // USUÃRIOS DA EMPRESA
   // =========================================================
 
   createUser(payload) {
@@ -1440,7 +1423,7 @@ export class FirebaseService {
     ) {
 
       throw new Error(
-        "A imagem deve ter no máximo 5 MB."
+        "A imagem deve ter no mÃ¡ximo 5 MB."
       );
     }
 
@@ -1448,7 +1431,7 @@ export class FirebaseService {
     if (!this.companyId) {
 
       throw new Error(
-        "Empresa não identificada para enviar a imagem."
+        "Empresa nÃ£o identificada para enviar a imagem."
       );
     }
 
