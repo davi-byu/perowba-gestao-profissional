@@ -861,7 +861,7 @@
 
                       ${
                         size
-                          ? `Tam. ${escapeHTML(size)}`
+                          ? `${product?.variationType === "Cor" ? "Cor" : "Tam."} ${escapeHTML(size)}`
                           : "—"
                       }
 
@@ -1831,6 +1831,17 @@
             </span>
 
           </div>
+          <section class="card pdv-stock-lookup-card" style="margin:14px 0">
+            <div class="card-header"><h2>Consultar estoque</h2></div>
+            <div class="card-body">
+              <div class="pdv-stock-lookup-row">
+                <input id="pdv-stock-query" type="search" autocomplete="off" placeholder="Digite nome, SKU ou código de barras">
+                <button id="pdv-stock-lookup" class="btn secondary" type="button">Consultar</button>
+                <button id="open-camera-stock-lookup" class="btn secondary" type="button">📷 Escanear</button>
+              </div>
+              <div id="pdv-stock-lookup-result" aria-live="polite"></div>
+            </div>
+          </section>
           <div id="product-picker" class="product-picker">
             ${productTiles(activeProducts)}
           </div>
@@ -1914,6 +1925,8 @@
               saleAdditionalFeeInput?.value || 0
             )
           );
+        const currentCartTotal = state.cart.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.qty || 0), 0);
+        const currentCartCost = state.cart.reduce((sum, item) => sum + Number(item.cost || 0) * Number(item.qty || 0), 0);
 
         if (saleDiscountSummary) {
 
@@ -1933,10 +1946,10 @@
 
           saleProfitSummary.textContent =
             money(
-              cartTotal -
+              currentCartTotal -
               discount +
               additionalFee -
-              cartCost
+              currentCartCost
             );
         }
 
@@ -1946,7 +1959,7 @@
             money(
               Math.max(
                 0,
-                cartTotal -
+                currentCartTotal -
                 discount +
                 additionalFee
               )
@@ -2464,6 +2477,24 @@
           );
       };
 
+    const refreshPdvCartAfterScan = () => {
+      const cartLines = $("#cart-lines");
+      if (cartLines) {
+        cartLines.innerHTML = state.cart.length
+          ? state.cart.map(cartLine).join("")
+          : `<div class="empty-state">Adicione produtos para iniciar uma venda.</div>`;
+        bindCartActions();
+      }
+      const subtotal = state.cart.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.qty || 0), 0);
+      const cost = state.cart.reduce((sum, item) => sum + Number(item.cost || 0) * Number(item.qty || 0), 0);
+      const discount = Math.max(0, Number($("#sale-discount")?.value || 0));
+      const fee = Math.max(0, Number($("#sale-additional-fee")?.value || 0));
+      if ($("#sale-discount-summary")) $("#sale-discount-summary").textContent = discount > 0 ? `-${money(discount)}` : money(0);
+      if ($("#sale-fee-summary")) $("#sale-fee-summary").textContent = money(fee);
+      if ($("#sale-profit-summary")) $("#sale-profit-summary").textContent = money(subtotal - discount + fee - cost);
+      if ($("#sale-total-summary")) $("#sale-total-summary").textContent = money(Math.max(0, subtotal - discount + fee));
+    };
+
     const addScannedProduct =
       product => {
 
@@ -2513,7 +2544,7 @@
 
           toast(
             scannedSize
-              ? `${product.name} Tam. ${scannedSize} está sem estoque.`
+              ? `${product.name} ${product.variationType === "Cor" ? "Cor" : "Tam."} ${scannedSize} está sem estoque.`
               : `${product.name} está sem estoque.`
           );
 
@@ -2551,7 +2582,7 @@
 
           toast(
             scannedSize
-              ? `Estoque máximo de ${product.name} Tam. ${scannedSize} atingido.`
+              ? `Estoque máximo de ${product.name} ${product.variationType === "Cor" ? "Cor" : "Tam."} ${scannedSize} atingido.`
               : `Estoque máximo de ${product.name} atingido.`
           );
 
@@ -2594,6 +2625,9 @@
             size:
               scannedSize,
 
+            variationType:
+              product.variationType || "Tamanho",
+
             barcode:
               scannedSize
                 ? String(
@@ -2621,13 +2655,12 @@
 
         toast(
           scannedSize
-            ? `${product.name} Tam. ${scannedSize} adicionado ao carrinho.`
+            ? `${product.name} ${product.variationType === "Cor" ? "Cor" : "Tam."} ${scannedSize} adicionado ao carrinho.`
             : `${product.name} adicionado ao carrinho.`
         );
 
 
-        renderPDV();
-
+        refreshPdvCartAfterScan();
 
         return true;
       };
@@ -2779,6 +2812,31 @@ if (
 
     const cameraReader =
       $("#camera-reader");
+
+    const renderPdvStockLookup = (product, code = "") => {
+      const target = $("#pdv-stock-lookup-result");
+      if (!target) return;
+      if (!product) {
+        target.innerHTML = `<div class="notice">Nenhum produto encontrado para <strong>${escapeHTML(code)}</strong>.</div>`;
+        return;
+      }
+      const variation = String(product.scannedSize || "").trim();
+      const variationData = variation ? (product.sizes || []).find(item => String(item.size) === variation) : null;
+      const stock = variation ? Number(variationData?.stock || 0) : Number(product.stock || 0);
+      const variationRows = Array.isArray(product.sizes) && product.sizes.length
+        ? `<div class="pdv-stock-variation-list">${product.sizes.map(item => `<span>${escapeHTML(String(item.size))}: <strong>${Number(item.stock || 0)}</strong></span>`).join("")}</div>`
+        : "";
+      target.innerHTML = `<div class="notice success pdv-stock-result"><strong>${escapeHTML(product.name)}</strong><span>SKU: ${escapeHTML(product.sku || "—")} • Código: ${escapeHTML(variationData?.barcode || product.barcode || code || "—")}</span><span>Preço: ${money(product.price)}</span><strong>Estoque ${variation ? `(${escapeHTML(variation)})` : "disponível"}: ${stock} unidade(s)</strong>${variationRows}</div>`;
+    };
+
+    const lookupPdvStock = () => {
+      const query = String($("#pdv-stock-query")?.value || "").trim().toLowerCase();
+      if (!query) return toast("Digite o nome, SKU ou código do produto.");
+      const product = findScannedProduct(query) || activeProducts.find(item => String(item.name || "").toLowerCase().includes(query));
+      renderPdvStockLookup(product, query);
+    };
+    $("#pdv-stock-lookup")?.addEventListener("click", lookupPdvStock);
+    $("#pdv-stock-query")?.addEventListener("keydown", event => { if (event.key === "Enter") lookupPdvStock(); });
 
     const openCameraButton =
       $("#open-camera-scanner");
@@ -3148,25 +3206,26 @@ if (
         }
 
 
-        const now =
-          Date.now();
+        const now = Date.now();
 
-
-        // Impede dezenas de mensagens iguais enquanto
-        // a câmera continua olhando para o mesmo código.
-        if (
-          code === lastCameraCode &&
-          now - lastCameraReadAt < 1800
-        ) {
+        // Enquanto o mesmo código permanecer diante da câmera,
+        // não adicionamos novamente. O bloqueio é liberado quando
+        // a câmera deixa de reconhecer aquele código por 1 segundo.
+        if (code === lastCameraCode) {
+          lastCameraReadAt = now;
+          clearTimeout(cameraCodeResetTimer);
+          cameraCodeResetTimer = setTimeout(() => {
+            lastCameraCode = "";
+          }, 1000);
           return;
         }
 
-
-        lastCameraCode =
-          code;
-
-        lastCameraReadAt =
-          now;
+        lastCameraCode = code;
+        lastCameraReadAt = now;
+        clearTimeout(cameraCodeResetTimer);
+        cameraCodeResetTimer = setTimeout(() => {
+          lastCameraCode = "";
+        }, 1000);
 
 
         const product =
@@ -3174,6 +3233,12 @@ if (
             code
           );
 
+        if (cameraScanPurpose === "stock") {
+          renderPdvStockLookup(product, code);
+          playScanBeep();
+          await closeCameraModal();
+          return;
+        }
 
         if (
           !product
@@ -3187,18 +3252,13 @@ if (
         }
 
 
-        // Bloqueia leituras repetidas assim que encontramos
-        // um produto válido.
-        cameraReadLocked =
-          true;
-
-
-        await closeCameraModal();
-
-
-        addScannedProduct(
-          product
-        );
+        // Bloqueia callbacks simultâneos do mesmo quadro enquanto
+        // o produto é adicionado. A câmera permanece aberta.
+        cameraReadLocked = true;
+        addScannedProduct(product);
+        setTimeout(() => {
+          cameraReadLocked = false;
+        }, 450);
       };
 
 
@@ -3393,12 +3453,17 @@ if (
     openCameraButton?.addEventListener(
       "click",
       () => {
-
+        cameraScanPurpose = "sale";
         unlockPdvAudio();
-
         startCameraScanner();
       }
     );
+
+    $("#open-camera-stock-lookup")?.addEventListener("click", () => {
+      cameraScanPurpose = "stock";
+      unlockPdvAudio();
+      startCameraScanner();
+    });
 
 
     closeCameraButton?.addEventListener(
@@ -3651,7 +3716,7 @@ if (
 
           const itemDescription =
             lastItemSize
-              ? `${lastItem.name} - Tam. ${lastItemSize}`
+              ? `${lastItem.name} - ${product?.variationType === "Cor" ? "Cor" : "Tam."} ${lastItemSize}`
               : lastItem.name;
 
           const resposta =
@@ -3750,7 +3815,7 @@ if (
             if (!sizeData) {
 
               toast(
-                `Tamanho ${lastItemSize} não encontrado neste produto.`
+                `${product.variationType === "Cor" ? "Variação" : "Tamanho"} ${lastItemSize} não encontrado neste produto.`
               );
 
               return;
@@ -3825,7 +3890,7 @@ if (
 
     const sizeMarkup =
       itemSize
-        ? `<small><strong>Tam. ${escapeHTML(itemSize)}</strong></small>`
+        ? `<small><strong>${item.variationType === "Cor" ? "Cor" : "Tam."} ${escapeHTML(itemSize)}</strong></small>`
         : "";
 
     return `<div class="cart-line">
@@ -3916,7 +3981,7 @@ if (
               const selectedSize =
                 String(
                   prompt(
-                    `Escolha o tamanho:\n\n${optionsText}`,
+                    `Escolha ${product.variationType === "Cor" ? "a cor" : "o tamanho"}:\n\n${optionsText}`,
                     availableSizes[0]?.size || ""
                   ) || ""
                 ).trim();
@@ -3937,7 +4002,7 @@ if (
 
               if (!sizeData) {
                 toast(
-                  "Tamanho inválido."
+                  `${product.variationType === "Cor" ? "Cor" : "Tamanho"} inválido.`
                 );
                 return;
               }
@@ -3970,7 +4035,7 @@ if (
                 currentQty >= availableStock
               ) {
                 toast(
-                  `Estoque máximo do Tam. ${selectedSize} atingido.`
+                  `Estoque máximo de ${product.variationType === "Cor" ? "Cor" : "Tam."} ${selectedSize} atingido.`
                 );
                 return;
               }
@@ -3997,6 +4062,9 @@ if (
 
                   size:
                     selectedSize,
+
+                  variationType:
+                    product.variationType || "Tamanho",
 
                   barcode:
                     String(
@@ -4163,7 +4231,7 @@ if (
 
               return toast(
                 itemSize
-                  ? `Quantidade máxima disponível do Tam. ${itemSize} atingida.`
+                  ? `Quantidade máxima disponível de ${product?.variationType === "Cor" ? "Cor" : "Tam."} ${itemSize} atingida.`
                   : "Quantidade máxima disponível atingida."
               );
             }
@@ -4315,7 +4383,7 @@ if (
 
         if (!sizeData) {
           return toast(
-            `Tamanho ${itemSize} não encontrado para ${item.name}.`
+            `${product.variationType === "Cor" ? "Variação" : "Tamanho"} ${itemSize} não encontrado para ${item.name}.`
           );
         }
 
@@ -4329,7 +4397,7 @@ if (
           sizeStock < item.qty
         ) {
           return toast(
-            `Estoque insuficiente para ${item.name} - Tam. ${itemSize}. Disponível: ${sizeStock}.`
+            `Estoque insuficiente para ${item.name} - ${product.variationType === "Cor" ? "Cor" : "Tam."} ${itemSize}. Disponível: ${sizeStock}.`
           );
         }
 
@@ -5499,6 +5567,16 @@ if (
                 </small>
               </div>
 
+              <div style="grid-column:1 / -1;border:1px solid #dbe3ec;border-radius:10px;padding:12px 14px;background:#f0f9ff">
+                <label style="display:flex;align-items:center;gap:10px;margin:0;cursor:pointer">
+                  <input id="product-use-variants" type="checkbox" style="width:18px;height:18px">
+                  <span><strong>Adicionar variações (cores ou modelos)</strong><small class="muted" style="display:block">Cada variação terá estoque e código de barras próprios. Não utilize junto com controle por tamanho.</small></span>
+                </label>
+                <div id="product-variants-container" class="hidden" style="margin-top:12px">
+                  <div id="product-variants-list"></div>
+                  <button id="add-product-variant" type="button" class="btn secondary small-btn" style="margin-top:8px">+ Adicionar variação</button>
+                </div>
+              </div>
               <label>Unidade<select id="product-unit"><option>un</option><option>par</option><option>kg</option><option>cx</option></select></label>
               ${canViewSensitiveValues()
                 ? `<label>Preço de custo*<input id="product-cost" type="number" min="0" step="0.01" required></label>`
@@ -5551,6 +5629,37 @@ if (
 
     const sizesContainer =
       $("#product-sizes-container");
+    const useVariantsInput = $("#product-use-variants");
+    const variantsContainer = $("#product-variants-container");
+    const variantsList = $("#product-variants-list");
+
+    const addVariantRow = (variant = {}) => {
+      const row = document.createElement("div");
+      row.className = "product-variant-row";
+      row.style.cssText = "display:grid;grid-template-columns:1.2fr 1.4fr .8fr auto;gap:8px;align-items:end;margin:8px 0;padding:10px;border:1px solid #dbe3ec;border-radius:8px;background:#fff";
+      row.innerHTML = `<label>Cor / modelo<input class="product-variant-name" required placeholder="Ex.: Preto" value="${escapeHTML(variant.size || "")}"></label><label>Código de barras<input class="product-variant-barcode" placeholder="Código individual" value="${escapeHTML(variant.barcode || "")}"></label><label>Estoque<input class="product-variant-stock" type="number" min="0" step="1" value="${Number(variant.stock || 0)}"></label><button type="button" class="btn danger small-btn remove-product-variant" aria-label="Remover variação">✕</button>`;
+      row.querySelector(".remove-product-variant").addEventListener("click", () => { row.remove(); updateVariantStockTotal?.(); });
+      variantsList.appendChild(row);
+    };
+    window.__perowbaAddVariantRow = addVariantRow;
+    $("#add-product-variant")?.addEventListener("click", () => addVariantRow());
+    useVariantsInput?.addEventListener("change", () => {
+      const enabled = useVariantsInput.checked;
+      variantsContainer?.classList.toggle("hidden", !enabled);
+      if (enabled) {
+        $("#product-use-sizes").checked = false;
+        updateProductSizesVisibility();
+        if (!variantsList.children.length) addVariantRow();
+      }
+      const stockInput = $("#product-stock");
+      if (stockInput) stockInput.readOnly = enabled || Boolean($("#product-use-sizes")?.checked);
+      if (enabled) updateVariantStockTotal();
+    });
+    const updateVariantStockTotal = () => {
+      const total = [...(variantsList?.querySelectorAll(".product-variant-stock") || [])].reduce((sum, input) => sum + Number(input.value || 0), 0);
+      if (useVariantsInput?.checked) $("#product-stock").value = total;
+    };
+    variantsList?.addEventListener("input", event => { if (event.target.matches(".product-variant-stock")) updateVariantStockTotal(); });
 
     function calculateProductSizesStock() {
       return $$(".product-size-stock")
@@ -5564,6 +5673,10 @@ if (
     function updateProductSizesVisibility() {
       const enabled =
         Boolean(useSizesInput?.checked);
+      if (enabled && useVariantsInput?.checked) {
+        useVariantsInput.checked = false;
+        variantsContainer?.classList.add("hidden");
+      }
 
       sizesContainer
         ?.classList
@@ -5761,7 +5874,7 @@ if (
     const rawProductBarcode =
       $("#product-barcode").value.trim();
 
-    const productBarcode =
+    let productBarcode =
       useSizes
         ? rawProductBarcode.replace(
             /-\d{1,3}$/,
@@ -5805,8 +5918,24 @@ if (
           })
         : [];
 
+    const useVariants = Boolean($("#product-use-variants")?.checked);
+    if (useVariants && !productBarcode) {
+      try { productBarcode = generateInternalProductBarcode(targetId); }
+      catch (error) { return toast(error.message || "Não foi possível gerar o código das variações."); }
+      $("#product-barcode").value = productBarcode;
+    }
+    const variants = useVariants
+      ? [...document.querySelectorAll(".product-variant-row")].map((row, index) => {
+          const label = String(row.querySelector(".product-variant-name")?.value || "").trim();
+          const typedBarcode = String(row.querySelector(".product-variant-barcode")?.value || "").trim();
+          return { size: label, stock: Number(row.querySelector(".product-variant-stock")?.value || 0), barcode: typedBarcode || generateProductSizeBarcode(productBarcode, String(index + 1)) };
+        }).filter(item => item.size)
+      : [];
+    if (useVariants && !variants.length) return toast("Adicione pelo menos uma variação e informe sua cor ou modelo.");
+    const effectiveSizes = useVariants ? variants : sizes;
+
     const sizesStockTotal =
-      sizes.reduce(
+      effectiveSizes.reduce(
         (sum, item) =>
           sum +
           Number(
@@ -5826,10 +5955,11 @@ if (
       unit: $("#product-unit").value,
       cost: Number($("#product-cost").value),
       price: Number($("#product-price").value),
-      useSizes,
-      sizes,
+      useSizes: useSizes || useVariants,
+      variationType: useVariants ? "Cor" : (useSizes ? "Tamanho" : ""),
+      sizes: effectiveSizes,
       stock:
-        useSizes
+        (useSizes || useVariants)
           ? sizesStockTotal
           : Number(
               $("#product-stock").value || 0
@@ -5884,6 +6014,11 @@ if (
         );
       }
     }
+
+    const submittedBarcodes = [payload.barcode, ...effectiveSizes.map(item => item.barcode)].filter(Boolean).map(value => String(value).trim().toLowerCase());
+    if (new Set(submittedBarcodes).size !== submittedBarcodes.length) return toast("Existem códigos de barras repetidos neste produto.");
+    const barcodeOwner = state.products.find(product => product.id !== targetId && [product.barcode, ...(product.sizes || []).map(item => item.barcode)].some(value => value && submittedBarcodes.includes(String(value).trim().toLowerCase())));
+    if (barcodeOwner) return toast(`Um dos códigos informados já pertence ao produto ${barcodeOwner.name}.`);
 
     if (
       state.products.some(
@@ -6421,7 +6556,7 @@ if (
                                   font-size:12px;
                                   white-space:nowrap;
                                 ">
-                                Tam. ${escapeBarcodeLabelHTML(item.size)}
+                                ${product.variationType === "Cor" ? "Cor" : "Tam."} ${escapeBarcodeLabelHTML(item.size)}
                               </strong>
 
                               <span
@@ -6450,7 +6585,7 @@ if (
                                   font-size:12px;
                                   text-align:center;
                                 "
-                                aria-label="Quantidade de etiquetas do tamanho ${escapeBarcodeLabelHTML(item.size)}">
+                                aria-label="Quantidade de etiquetas da variação ${escapeBarcodeLabelHTML(item.size)}">
 
                             </div>
                           `)
@@ -7762,10 +7897,16 @@ if (
                 ? p.sizes
                 : [];
 
+            const productUsesVariants = p.variationType === "Cor";
+            $("#product-use-variants").checked = productUsesVariants;
+            $("#product-variants-container").classList.toggle("hidden", !productUsesVariants);
+            $("#product-variants-list").innerHTML = "";
+            if (productUsesVariants) savedSizes.forEach(item => window.__perowbaAddVariantRow?.(item));
+            $("#product-stock").readOnly = productUsesVariants;
+
             const productUsesSizes =
               Boolean(
-                p.useSizes ||
-                savedSizes.length
+                !productUsesVariants && (p.useSizes || savedSizes.length)
               );
 
             $("#product-use-sizes").checked =
@@ -7886,6 +8027,66 @@ if (
     );
   }
 
+  function stockPositionRows(products) {
+    if (!products.length) return `<tr><td colspan="3">Nenhum produto encontrado.</td></tr>`;
+    return products.map(product => {
+      const variants = Array.isArray(product.sizes) && product.sizes.length
+        ? product.sizes.map(item => `<tr><td>${escapeHTML(product.name)} — ${escapeHTML(String(item.size))}</td><td>${escapeHTML(product.sku || "—")} / ${escapeHTML(item.barcode || "—")}</td><td><strong>${Number(item.stock || 0)}</strong></td></tr>`).join("")
+        : `<tr><td>${escapeHTML(product.name)}</td><td>${escapeHTML(product.sku || "—")} / ${escapeHTML(product.barcode || "—")}</td><td><strong>${Number(product.stock || 0)}</strong></td></tr>`;
+      return variants;
+    }).join("");
+  }
+
+  async function startStockSearchCamera() {
+    const search = $("#stock-product-search");
+    if (!search) return;
+    let stockCameraModal = null;
+    let stockCameraScanner = null;
+    try {
+      if (!window.Html5Qrcode) {
+        let script = document.querySelector('script[data-perowba-barcode-library="true"]');
+        if (!script) {
+          script = document.createElement("script");
+          script.src = "https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js";
+          script.dataset.perowbaBarcodeLibrary = "true";
+          document.head.appendChild(script);
+        }
+        await new Promise((resolve, reject) => { if (window.Html5Qrcode) return resolve(); script.addEventListener("load", resolve, { once: true }); script.addEventListener("error", reject, { once: true }); });
+      }
+      const modal = document.createElement("div");
+      stockCameraModal = modal;
+      modal.className = "camera-scanner-modal";
+      modal.innerHTML = `<div class="camera-scanner-card"><div class="camera-scanner-header"><div><h3>Escanear produto no estoque</h3><p>Aponte a câmera para o código de barras.</p></div><button type="button" class="camera-close-btn" aria-label="Fechar">✕</button></div><div id="stock-camera-reader" class="camera-reader"></div><button type="button" class="btn secondary camera-cancel-btn">Fechar leitor</button></div>`;
+      document.body.appendChild(modal);
+      const scanner = new window.Html5Qrcode("stock-camera-reader");
+      stockCameraScanner = scanner;
+      let locked = false;
+      const close = async () => { try { await scanner.stop(); } catch (_) {} try { await scanner.clear(); } catch (_) {} modal.remove(); };
+      modal.querySelectorAll("button").forEach(button => button.addEventListener("click", close));
+      await scanner.start({ facingMode: "environment" }, { fps: 10 }, async code => {
+        if (locked) return;
+        locked = true;
+        search.value = code;
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+        const product = state.products.find(item => String(item.barcode || "").trim() === code || (item.sizes || []).some(variant => String(variant.barcode || "").trim() === code));
+        if (product) {
+          $("#stock-product").value = product.id;
+          $("#stock-product").dispatchEvent(new Event("change", { bubbles: true }));
+          const matchingVariant = (product.sizes || []).find(variant => String(variant.barcode || "").trim() === code);
+          if (matchingVariant) $("#stock-size").value = matchingVariant.size;
+          toast(`Produto localizado: ${product.name}`);
+        } else toast(`Código não encontrado: ${code}`);
+        await close();
+      }, () => {});
+    } catch (error) {
+      console.error("Leitor do estoque:", error);
+      try { await stockCameraScanner?.stop(); } catch (_) {}
+      try { await stockCameraScanner?.clear(); } catch (_) {}
+      stockCameraModal?.remove();
+      toast("Não foi possível abrir a câmera. Verifique a permissão e o HTTPS.");
+    }
+  }
+
   function renderStock() {
     $("#content").innerHTML = `
       <div class="grid two">
@@ -7895,6 +8096,11 @@ if (
           </div>
 
           <div class="card-body">
+            <div class="stock-product-search-row" style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+              <input id="stock-product-search" type="search" placeholder="Pesquisar produto por nome, SKU ou código" style="flex:1;min-width:180px">
+              <button id="stock-search-camera" type="button" class="btn secondary">📷 Escanear</button>
+            </div>
+            <div id="stock-search-feedback" class="muted" style="margin-bottom:10px" aria-live="polite"></div>
             <form id="stock-form" class="form-grid two-columns">
               <label>
                 Produto*
@@ -7912,7 +8118,7 @@ if (
               </label>
 
               <label id="stock-size-field" hidden>
-                Tamanho*
+                <span id="stock-variation-label">Tamanho*</span>
                 <select id="stock-size">
                   <option value="">Selecione o tamanho</option>
                 </select>
@@ -8019,6 +8225,9 @@ if (
               style="margin-top:18px">
               Ajustes negativos, perdas e inventários exigem justificativa. Em produção, permissões e aprovação do gerente devem ser aplicadas no banco.
             </div>
+            <div class="table-wrap" style="margin-top:14px">
+              <table><thead><tr><th>Produto / variação</th><th>SKU / código</th><th>Estoque</th></tr></thead><tbody id="stock-position-rows">${stockPositionRows(state.products)}</tbody></table>
+            </div>
           </div>
         </article>
       </div>
@@ -8046,12 +8255,43 @@ if (
       const select = $("#stock-size");
       field.hidden = sizes.length === 0;
       select.required = sizes.length > 0;
-      select.innerHTML = `<option value="">Selecione o tamanho</option>` + sizes.map(item =>
+      const isColorVariant = product?.variationType === "Cor";
+      const variationLabel = isColorVariant ? "Selecione a cor / variação" : "Selecione o tamanho";
+      const label = $("#stock-variation-label");
+      if (label) label.textContent = isColorVariant ? "Cor / variação*" : "Tamanho*";
+      select.innerHTML = `<option value="">${variationLabel}</option>` + sizes.map(item =>
         `<option value="${escapeHTML(String(item.size))}">${escapeHTML(String(item.size))} (estoque: ${Number(item.stock || 0)})</option>`
       ).join("");
     };
     $("#stock-product").addEventListener("change", updateStockSizeOptions);
     updateStockSizeOptions();
+
+    const filterStockProducts = query => {
+      const term = String(query || "").trim().toLowerCase();
+      const matches = state.products.filter(product => {
+        const fields = [product.name, product.sku, product.barcode, ...(product.sizes || []).map(item => item.barcode), ...(product.sizes || []).map(item => item.size)];
+        return !term || fields.some(value => String(value || "").toLowerCase().includes(term));
+      });
+      $("#stock-position-rows").innerHTML = stockPositionRows(matches);
+      const select = $("#stock-product");
+      const current = select.value;
+      select.innerHTML = matches.filter(product => product.active).map(product => `<option value="${product.id}">${escapeHTML(product.name)} (${product.stock})</option>`).join("");
+      if (matches.some(product => product.id === current)) select.value = current;
+      updateStockSizeOptions();
+      $("#stock-search-feedback").textContent = `${matches.length} produto(s) encontrado(s).`;
+    };
+    $("#stock-product-search")?.addEventListener("input", event => {
+      const query = String(event.target.value || "").trim().toLowerCase();
+      filterStockProducts(query);
+      const exact = state.products.find(product => [product.sku, product.barcode, ...(product.sizes || []).map(item => item.barcode)].some(value => String(value || "").trim().toLowerCase() === query));
+      if (exact && $("#stock-product")) {
+        $("#stock-product").value = exact.id;
+        updateStockSizeOptions();
+        const matchingVariant = (exact.sizes || []).find(item => String(item.barcode || "").trim().toLowerCase() === query);
+        if (matchingVariant) $("#stock-size").value = matchingVariant.size;
+      }
+    });
+    $("#stock-search-camera")?.addEventListener("click", () => startStockSearchCamera());
 
     $("#stock-form")
       .addEventListener(
@@ -8670,7 +8910,7 @@ if (
               </label>
 
               <label id="purchase-size-field" hidden>
-                Tamanho*
+                <span id="purchase-variation-label">Tamanho*</span>
                 <select id="purchase-size">
                   <option value="">Selecione o tamanho</option>
                 </select>
@@ -8812,7 +9052,10 @@ if (
       const select = $("#purchase-size");
       field.hidden = sizes.length === 0;
       select.required = sizes.length > 0;
-      select.innerHTML = `<option value="">Selecione o tamanho</option>` + sizes.map(item =>
+      const isColorVariant = product?.variationType === "Cor";
+      const label = $("#purchase-variation-label");
+      if (label) label.textContent = isColorVariant ? "Cor / variação*" : "Tamanho*";
+      select.innerHTML = `<option value="">${isColorVariant ? "Selecione a cor / variação" : "Selecione o tamanho"}</option>` + sizes.map(item =>
         `<option value="${escapeHTML(String(item.size))}">${escapeHTML(String(item.size))} (estoque: ${Number(item.stock || 0)})</option>`
       ).join("");
     };

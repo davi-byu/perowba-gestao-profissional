@@ -2576,3 +2576,42 @@ tr:last-child td {
     touch-action: pan-y;
   }
 }
+
+/* Consulta rápida de estoque e variações */
+.pdv-stock-lookup-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pdv-stock-lookup-row input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.pdv-stock-result {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+.pdv-stock-variation-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.pdv-stock-variation-list span {
+  padding: 5px 9px;
+  border: 1px solid #dbe3ec;
+  border-radius: 8px;
+  background: #fff;
+}
+@media (max-width: 700px) {
+  .pdv-stock-lookup-row {
+    flex-direction: column;
+  }
+  .pdv-stock-lookup-row button {
+    width: 100%;
+  }
+  .product-variant-row {
+    grid-template-columns: 1fr 1fr !important;
+  }
+}
