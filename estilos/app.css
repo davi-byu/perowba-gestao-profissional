@@ -2687,11 +2687,36 @@ tr:last-child td {
   background: #fff;
 }
 @media (max-width: 700px) {
+  .pdv-stock-lookup-card .card-body {
+    padding: 12px;
+  }
   .pdv-stock-lookup-row {
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: start;
+  }
+  .pdv-stock-lookup-row input#pdv-stock-query {
+    grid-column: 1 / -1;
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 48px;
+    height: 48px;
+    max-height: 48px;
+    flex: none;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    font-size: 16px;
+    line-height: 1.3;
   }
   .pdv-stock-lookup-row button {
     width: 100%;
+    min-height: 44px;
+    padding: 9px 8px;
+  }
+  .pdv-stock-lookup-row #open-camera-stock-lookup {
+    grid-column: 1 / -1;
   }
   .product-variant-row {
     grid-template-columns: 1fr 1fr !important;

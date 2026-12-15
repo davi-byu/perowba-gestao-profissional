@@ -2850,7 +2850,7 @@ if (
     const clearPdvStockLookup = () => {
       const queryInput = $("#pdv-stock-query");
       const result = $("#pdv-stock-lookup-result");
-      if (queryInput) { queryInput.value = ""; queryInput.focus(); }
+      if (queryInput) queryInput.value = "";
       if (result) result.innerHTML = "";
     };
     $("#clear-pdv-stock-lookup")?.addEventListener("click", clearPdvStockLookup);
@@ -3064,7 +3064,7 @@ if (
     // =======================================================
 
     const closeCameraModal =
-      async () => {
+      async (options = {}) => {
 
         cameraReadLocked =
           true;
@@ -3102,12 +3102,17 @@ if (
         }
 
 
-        setTimeout(
-          () => {
-            $("#pdv-search")?.focus();
-          },
-          50
-        );
+        // Na consulta de produto, não devolvemos o foco ao campo
+        // principal do PDV: isso fazia o navegador rolar a página
+        // automaticamente para baixo após o bipe.
+        if (options.focusSearch !== false) {
+          setTimeout(
+            () => {
+              $("#pdv-search")?.focus({ preventScroll: true });
+            },
+            50
+          );
+        }
       };
 
 
@@ -3169,7 +3174,7 @@ if (
         if (cameraScanPurpose === "stock") {
           renderPdvStockLookup(product, code);
           playScanBeep();
-          await closeCameraModal();
+          await closeCameraModal({ focusSearch: false });
           return;
         }
 

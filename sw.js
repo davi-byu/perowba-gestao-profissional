@@ -1,4 +1,4 @@
-const CACHE = "perowba-gestao-v2";
+const CACHE = "perowba-gestao-v3";
 const ASSETS = ["./", "./index.html", "./estilos/app.css", "./scripts/bootstrap.js", "./scripts/firebase-service.js", "./scripts/app.js", "./scripts/firebase-config.js", "./manifest.webmanifest", "./imagens/icon-192.png", "./imagens/icon-512.png"];
 
 self.addEventListener("install", event => {
