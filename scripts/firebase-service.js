@@ -2,6 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.15.0/fireba
 
 import {
   getAuth,
+  connectAuthEmulator,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -11,6 +12,7 @@ import {
 
 import {
   getFirestore,
+  connectFirestoreEmulator,
   doc,
   getDoc,
   getDocs,
@@ -23,11 +25,13 @@ import {
 
 import {
   getFunctions,
+  connectFunctionsEmulator,
   httpsCallable
 } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-functions.js";
 
 import {
   getStorage,
+  connectStorageEmulator,
   ref,
   uploadBytes,
   getDownloadURL
@@ -278,6 +282,48 @@ export class FirebaseService {
 
 
     // =======================================================
+    // EMULADORES FIREBASE (SOMENTE DESENVOLVIMENTO LOCAL)
+    // O site publicado nunca será conectado aos emuladores.
+    // =======================================================
+
+    const isLocalDevelopment =
+      typeof window !== "undefined" &&
+      ["localhost", "127.0.0.1"].includes(
+        window.location.hostname
+      );
+
+    if (isLocalDevelopment) {
+      connectAuthEmulator(
+        this.auth,
+        "http://127.0.0.1:9099",
+        { disableWarnings: true }
+      );
+
+      connectFirestoreEmulator(
+        this.db,
+        "127.0.0.1",
+        8080
+      );
+
+      connectFunctionsEmulator(
+        this.functions,
+        "127.0.0.1",
+        5001
+      );
+
+      connectStorageEmulator(
+        this.storage,
+        "127.0.0.1",
+        9199
+      );
+
+      console.info(
+        "PEROWBA: conectado aos emuladores locais do Firebase."
+      );
+    }
+
+
+    // =======================================================
     // APP CHECK
     // =======================================================
 
@@ -494,19 +540,39 @@ export class FirebaseService {
     const snapshot = await getDoc(doc(this.db, "empresas", this.companyId, "permissoes", "config"));
     if (!snapshot.exists()) return { roles: [], users: {} };
     const data = snapshot.data() || {};
-    return {
-      roles: Array.isArray(data.roles) ? data.roles : [],
-      users: data.users && typeof data.users === "object" ? data.users : {}
-    };
+    const roles = Array.isArray(data.roles) ? data.roles : [];
+    const users = data.users && typeof data.users === "object" ? data.users : {};
+    const rolePermissions = Object.fromEntries(roles.map(role => [
+      String(role.id), Array.isArray(role.permissions) ? role.permissions.filter(value => typeof value === "string") : []
+    ]));
+    const userPermissions = Object.fromEntries(Object.entries(users).map(([uid, value]) => [
+      uid, Array.isArray(value?.permissions) ? value.permissions.filter(permission => typeof permission === "string") : []
+    ]));
+    // Migra automaticamente documentos criados na Etapa 2 para o formato
+    // indexado exigido pelas regras de segurança da Etapa 3.
+    if (this.profile?.role === "admin" && (!data.rolePermissions || !data.userPermissions)) {
+      await this.savePermissionConfig({ roles, users });
+    }
+    return { roles, users };
   }
 
   async savePermissionConfig(config) {
     if (!this.companyId || !this.profile || this.profile.role !== "admin") {
       throw new Error("Somente o administrador pode salvar cargos e permissões.");
     }
+    const roles = Array.isArray(config?.roles) ? config.roles : [];
+    const users = config?.users && typeof config.users === "object" ? config.users : {};
+    const rolePermissions = Object.fromEntries(roles.map(role => [
+      String(role.id), Array.isArray(role.permissions) ? role.permissions.filter(value => typeof value === "string") : []
+    ]));
+    const userPermissions = Object.fromEntries(Object.entries(users).map(([uid, value]) => [
+      uid, Array.isArray(value?.permissions) ? value.permissions.filter(permission => typeof permission === "string") : []
+    ]));
     const safeConfig = {
-      roles: Array.isArray(config?.roles) ? config.roles : [],
-      users: config?.users && typeof config.users === "object" ? config.users : {},
+      roles,
+      users,
+      rolePermissions,
+      userPermissions,
       updatedAt: new Date().toISOString(),
       updatedBy: this.profile.id
     };
@@ -1318,6 +1384,10 @@ export class FirebaseService {
     );
   }
 
+
+  setUserRole(payload) {
+    return this.call("alterarCargoUsuario", payload);
+  }
 
   setUserActive(payload) {
 

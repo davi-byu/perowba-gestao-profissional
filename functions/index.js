@@ -66,13 +66,31 @@ async function getProfile(uid) {
 
   const data = snapshot.data();
 
+  const role = String(data.role || data.funcao || "vendedor").trim().toLowerCase();
+  const configSnapshot = await db.doc(`empresas/${data.companyId}/permissoes/config`).get();
+  const permissionConfig = configSnapshot.exists ? configSnapshot.data() : {};
+  const userOverride = permissionConfig.users?.[uid];
+  const customRole = Array.isArray(permissionConfig.roles)
+    ? permissionConfig.roles.find(item => item?.id === role)
+    : null;
+  const legacyPermissions = {
+    admin: ["dashboard", "pdv", "produtos", "estoque", "clientes", "fornecedores", "compras", "caixa", "financeiro", "relatorios", "usuarios", "auditoria", "configuracoes"],
+    gerente: ["dashboard", "pdv", "produtos", "estoque", "clientes", "fornecedores", "compras", "caixa", "financeiro", "relatorios", "usuarios"],
+    vendedor: ["dashboard", "pdv", "produtos", "clientes", "caixa", "relatorios"],
+    estoquista: ["dashboard", "produtos", "estoque", "fornecedores", "compras", "relatorios"],
+    financeiro: ["dashboard", "caixa", "financeiro", "compras", "relatorios"]
+  };
   const profile = {
     uid,
     name: data.name || data.nome || "Usuário",
     email: data.email || "",
-    role: data.role || data.funcao || "vendedor",
+    role,
     companyId: data.companyId,
-    active: data.active === true
+    active: data.active === true,
+    permissions: Array.isArray(userOverride?.permissions)
+      ? userOverride.permissions
+      : (Array.isArray(customRole?.permissions) ? customRole.permissions : (legacyPermissions[role] || [])),
+    permissionConfig
   };
 
   if (!profile.active) {
@@ -93,12 +111,16 @@ async function getProfile(uid) {
 }
 
 
-function requireRole(profile, roles) {
-  if (!roles.includes(profile.role)) {
-    throw new HttpsError(
-      "permission-denied",
-      "Seu perfil não tem permissão para esta operação."
-    );
+function requireAdmin(profile) {
+  if (profile.role !== "admin") {
+    throw new HttpsError("permission-denied", "Somente o administrador pode realizar esta operação.");
+  }
+}
+
+function requirePermission(profile, module) {
+  if (profile.role === "admin") return;
+  if (!Array.isArray(profile.permissions) || !profile.permissions.includes(module)) {
+    throw new HttpsError("permission-denied", `Seu perfil não tem permissão para acessar ${module}.`);
   }
 }
 
@@ -198,10 +220,7 @@ export const finalizarVenda = onCall(
     const uid = requireAuth(request);
     const profile = await getProfile(uid);
 
-    requireRole(
-      profile,
-      ["admin", "gerente", "vendedor"]
-    );
+    requirePermission(profile, "pdv");
 
     const data = request.data || {};
 
@@ -943,10 +962,7 @@ export const cancelarVenda = onCall(
       await getProfile(uid);
 
     // Somente administrador e gerente podem cancelar vendas.
-    requireRole(
-      profile,
-      ["admin", "gerente"]
-    );
+    requirePermission(profile, "pdv");
 
 
     const data =
@@ -1737,10 +1753,7 @@ onCall(
     const profile =
       await getProfile(uid);
 
-    requireRole(
-      profile,
-      ["admin", "gerente", "estoquista"]
-    );
+    requirePermission(profile, "estoque");
 
 
     const data =
@@ -2000,10 +2013,7 @@ export const receberCompra = onCall(
     const profile =
       await getProfile(uid);
 
-    requireRole(
-      profile,
-      ["admin", "gerente", "estoquista"]
-    );
+    requirePermission(profile, "compras");
 
 
     const data =
@@ -3062,10 +3072,7 @@ onCall(
     const profile =
       await getProfile(uid);
 
-    requireRole(
-      profile,
-      ["admin"]
-    );
+    requireAdmin(profile);
 
 
     const data =
@@ -3099,7 +3106,7 @@ onCall(
       !name ||
       !email ||
       password.length < 6 ||
-      !validRoles.includes(role)
+      !(validRoles.includes(role) || profile.permissionConfig?.roles?.some(item => item?.id === role))
     ) {
       throw new HttpsError(
         "invalid-argument",
@@ -3222,10 +3229,7 @@ onCall(
     const profile =
       await getProfile(uid);
 
-    requireRole(
-      profile,
-      ["admin"]
-    );
+    requireAdmin(profile);
 
 
     const targetUid =
@@ -3334,6 +3338,37 @@ onCall(
 
 
 /* =========================================================
+   ALTERAR CARGO DO USUÁRIO
+   ========================================================= */
+
+export const alterarCargoUsuario = onCall(
+  callableOptions,
+  async request => {
+    const uid = requireAuth(request);
+    const profile = await getProfile(uid);
+    requireAdmin(profile);
+
+    const targetUid = String(request.data?.uid || "").trim();
+    const role = String(request.data?.role || "").trim().toLowerCase();
+    if (!targetUid || targetUid === uid || !role) {
+      throw new HttpsError("invalid-argument", "Informe um funcionário e um cargo válido. Não é permitido alterar o próprio cargo.");
+    }
+    const targetRef = db.doc(`usuarios/${targetUid}`);
+    const targetSnapshot = await targetRef.get();
+    if (!targetSnapshot.exists || targetSnapshot.data()?.companyId !== profile.companyId) {
+      throw new HttpsError("not-found", "Funcionário não encontrado nesta empresa.");
+    }
+    const customRoles = Array.isArray(profile.permissionConfig?.roles) ? profile.permissionConfig.roles : [];
+    if (!validRoles.includes(role) && !customRoles.some(item => item?.id === role)) {
+      throw new HttpsError("invalid-argument", "O cargo selecionado não existe ou foi removido.");
+    }
+    await targetRef.update({ role, updatedAt: nowISO(), updatedBy: uid });
+    return { success: true, uid: targetUid, role };
+  }
+);
+
+
+/* =========================================================
    REDEFINIR SENHA DO USU?RIO
    ========================================================= */
 
@@ -3348,10 +3383,7 @@ onCall(
     const profile =
       await getProfile(uid);
 
-    requireRole(
-      profile,
-      ["admin", "gerente"]
-    );
+    requirePermission(profile, "usuarios");
 
     const targetUid =
       String(
@@ -3500,10 +3532,7 @@ onCall(
       await getProfile(uid);
 
     // Somente administrador pode importar vendas antigas.
-    requireRole(
-      profile,
-      ["admin"]
-    );
+    requireAdmin(profile);
 
 
     const sales =
@@ -4189,10 +4218,7 @@ onCall(
      * Esta função é exclusiva
      * para vendedores.
      */
-    requireRole(
-      profile,
-      ["vendedor"]
-    );
+    requirePermission(profile, "pdv");
 
 
     const companyId =
@@ -4583,7 +4609,7 @@ export const sincronizarProdutosAntigosPerowbaSports = onCall(
     const uid = requireAuth(request);
     const profile = await getProfile(uid);
 
-    requireRole(profile, ["admin"]);
+    requireAdmin(profile);
 
     if (profile.companyId !== "perowba") {
       throw new HttpsError(

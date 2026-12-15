@@ -4,7 +4,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // =====================================================
-    // FUNÇÕES AUXILIARES
+    // FUNÃ‡Ã•ES AUXILIARES
     // =====================================================
 
     function signedIn() {
@@ -39,16 +39,41 @@ service cloud.firestore {
         && userDoc().data.role in roles;
     }
 
-    function validRole(role) {
-      return role in [
-        'admin',
-        'gerente',
-        'vendedor',
-        'estoquista',
-        'financeiro'
-      ];
+    function validRole(role, companyId) {
+      let configPath = /databases/$(database)/documents/empresas/$(companyId)/permissoes/config;
+      return role in ['admin', 'gerente', 'vendedor', 'estoquista', 'financeiro']
+        || (exists(configPath)
+          && ('rolePermissions' in get(configPath).data)
+          && role in get(configPath).data.rolePermissions.keys());
     }
 
+    function hasPermission(companyId, module, legacyRoles) {
+  let configPath = /databases/$(database)/documents/empresas/$(companyId)/permissoes/config;
+  let configExists = exists(configPath);
+
+  let userHasConfig = configExists
+    && ('userPermissions' in get(configPath).data)
+    && request.auth.uid in get(configPath).data.userPermissions.keys();
+
+  let roleHasConfig = configExists
+    && ('rolePermissions' in get(configPath).data)
+    && userDoc().data.role in get(configPath).data.rolePermissions.keys();
+
+  return sameCompany(companyId) && (
+    userDoc().data.role == 'admin'
+
+    || (userHasConfig
+      && module in get(configPath).data.userPermissions[request.auth.uid])
+
+    || (!userHasConfig
+      && roleHasConfig
+      && module in get(configPath).data.rolePermissions[userDoc().data.role])
+
+    || (!userHasConfig
+      && !roleHasConfig
+      && userDoc().data.role in legacyRoles)
+  );
+}
 
     // =====================================================
     // EMPRESAS
@@ -56,13 +81,13 @@ service cloud.firestore {
 
     match /empresas/{companyId} {
 
-      // Usuário só pode visualizar sua própria empresa.
+      // UsuÃ¡rio sÃ³ pode visualizar sua prÃ³pria empresa.
       allow read: if sameCompany(companyId);
 
       // Somente administrador pode alterar
-      // informações da própria empresa.
+      // informaÃ§Ãµes da prÃ³pria empresa.
       allow create, update: if sameCompany(companyId)
-        && hasRole(['admin']);
+        && hasPermission(companyId, 'configuracoes', ['admin']);
 
       allow delete: if false;
 
@@ -73,14 +98,10 @@ service cloud.firestore {
 
       match /produtos/{produtoId} {
 
-        allow read: if sameCompany(companyId);
+        allow read: if hasPermission(companyId, 'produtos', ['admin','gerente','vendedor','estoquista']);
 
         allow create, update: if sameCompany(companyId)
-          && hasRole([
-            'admin',
-            'gerente',
-            'estoquista'
-          ]);
+          && hasPermission(companyId, 'produtos', ['admin','gerente','estoquista']);
 
         allow delete: if false;
       }
@@ -92,14 +113,10 @@ service cloud.firestore {
 
       match /clientes/{clienteId} {
 
-        allow read: if sameCompany(companyId);
+        allow read: if hasPermission(companyId, 'clientes', ['admin','gerente','vendedor']);
 
         allow create, update: if sameCompany(companyId)
-          && hasRole([
-            'admin',
-            'gerente',
-            'vendedor'
-          ]);
+          && hasPermission(companyId, 'clientes', ['admin','gerente','vendedor']);
 
         allow delete: if false;
       }
@@ -111,14 +128,10 @@ service cloud.firestore {
 
       match /fornecedores/{fornecedorId} {
 
-        allow read: if sameCompany(companyId);
+        allow read: if hasPermission(companyId, 'fornecedores', ['admin','gerente','estoquista']);
 
         allow create, update: if sameCompany(companyId)
-          && hasRole([
-            'admin',
-            'gerente',
-            'estoquista'
-          ]);
+          && hasPermission(companyId, 'fornecedores', ['admin','gerente','estoquista']);
 
         allow delete: if false;
       }
@@ -130,39 +143,28 @@ service cloud.firestore {
 
       match /vendas/{vendaId} {
 
-        allow read: if sameCompany(companyId);
+        allow read: if hasPermission(companyId, 'pdv', ['admin','gerente','vendedor']);
 
         allow create: if sameCompany(companyId)
-          && hasRole([
-            'admin',
-            'gerente',
-            'vendedor'
-          ]);
+          && hasPermission(companyId, 'pdv', ['admin','gerente','vendedor']);
 
         allow update: if sameCompany(companyId)
-          && hasRole([
-            'admin',
-            'gerente'
-          ]);
+          && hasPermission(companyId, 'pdv', ['admin','gerente']);
 
         allow delete: if false;
       }
 
 
       // ===================================================
-      // MOVIMENTAÇÕES DE ESTOQUE
+      // MOVIMENTAÃ‡Ã•ES DE ESTOQUE
       // ===================================================
 
       match /movimentacoesEstoque/{movimentoId} {
 
-        allow read: if sameCompany(companyId);
+        allow read: if hasPermission(companyId, 'estoque', ['admin','gerente','estoquista']);
 
         allow create: if sameCompany(companyId)
-          && hasRole([
-            'admin',
-            'gerente',
-            'estoquista'
-          ]);
+          && hasPermission(companyId, 'estoque', ['admin','gerente','estoquista']);
 
         allow update, delete: if false;
       }
@@ -175,25 +177,13 @@ service cloud.firestore {
       match /compras/{compraId} {
 
         allow read: if sameCompany(companyId)
-          && hasRole([
-            'admin',
-            'gerente',
-            'estoquista',
-            'financeiro'
-          ]);
+          && hasPermission(companyId, 'compras', ['admin','gerente','estoquista','financeiro']);
 
         allow create: if sameCompany(companyId)
-          && hasRole([
-            'admin',
-            'gerente',
-            'estoquista'
-          ]);
+          && hasPermission(companyId, 'compras', ['admin','gerente','estoquista']);
 
         allow update: if sameCompany(companyId)
-          && hasRole([
-            'admin',
-            'gerente'
-          ]);
+          && hasPermission(companyId, 'compras', ['admin','gerente']);
 
         allow delete: if false;
       }
@@ -206,18 +196,10 @@ service cloud.firestore {
       match /financeiro/{lancamentoId} {
 
         allow read: if sameCompany(companyId)
-          && hasRole([
-            'admin',
-            'gerente',
-            'financeiro'
-          ]);
+          && hasPermission(companyId, 'financeiro', ['admin','gerente','financeiro']);
 
         allow create, update: if sameCompany(companyId)
-          && hasRole([
-            'admin',
-            'gerente',
-            'financeiro'
-          ]);
+          && hasPermission(companyId, 'financeiro', ['admin','gerente','financeiro']);
 
         allow delete: if false;
       }
@@ -229,15 +211,10 @@ service cloud.firestore {
 
       match /caixas/{caixaId} {
 
-        allow read: if sameCompany(companyId);
+        allow read: if hasPermission(companyId, 'caixa', ['admin','gerente','vendedor','financeiro']);
 
         allow create, update: if sameCompany(companyId)
-          && hasRole([
-            'admin',
-            'gerente',
-            'vendedor',
-            'financeiro'
-          ]);
+          && hasPermission(companyId, 'caixa', ['admin','gerente','vendedor','financeiro']);
 
         allow delete: if false;
       }
@@ -250,9 +227,7 @@ service cloud.firestore {
       match /auditoria/{eventoId} {
 
         allow read: if sameCompany(companyId)
-          && hasRole([
-            'admin'
-          ]);
+          && hasPermission(companyId, 'auditoria', ['admin']);
 
         allow create: if sameCompany(companyId);
 
@@ -261,13 +236,13 @@ service cloud.firestore {
 
 
       // ===================================================
-      // CARGOS E PERMISSÕES PERSONALIZADAS
+      // CARGOS E PERMISSÃ•ES PERSONALIZADAS
       // ===================================================
 
       match /permissoes/{configId} {
         allow read: if sameCompany(companyId);
         allow create, update: if sameCompany(companyId)
-          && hasRole(['admin']);
+          && userDoc().data.role == 'admin';
         allow delete: if false;
       }
 
@@ -280,13 +255,13 @@ service cloud.firestore {
 
         allow read: if sameCompany(companyId);
 
-        // Alterações devem ser feitas pelas Cloud Functions.
+        // AlteraÃ§Ãµes devem ser feitas pelas Cloud Functions.
         allow write: if false;
       }
 
 
       // ===================================================
-      // CONFIGURAÇÕES
+      // CONFIGURAÃ‡Ã•ES
       // ===================================================
 
       match /configuracoes/{configId} {
@@ -294,24 +269,21 @@ service cloud.firestore {
         allow read: if sameCompany(companyId);
 
         allow create, update: if sameCompany(companyId)
-          && hasRole([
-            'admin',
-            'gerente'
-          ]);
+          && hasPermission(companyId, 'configuracoes', ['admin','gerente']);
 
         allow delete: if false;
       }
 
 
       // ===================================================
-      // OUTRAS SUBCOLEÇÕES NÃO CONFIGURADAS
+      // OUTRAS SUBCOLEÃ‡Ã•ES NÃƒO CONFIGURADAS
       // ===================================================
 
       /*
-        Segurança por padrão.
+        SeguranÃ§a por padrÃ£o.
 
-        Se futuramente criarmos uma nova coleção dentro
-        da empresa, teremos que criar uma regra específica
+        Se futuramente criarmos uma nova coleÃ§Ã£o dentro
+        da empresa, teremos que criar uma regra especÃ­fica
         para ela.
       */
 
@@ -322,19 +294,19 @@ service cloud.firestore {
 
 
     // =====================================================
-    // USUÁRIOS
+    // USUÃRIOS
     // =====================================================
 
     match /usuarios/{usuarioId} {
 
       // ---------------------------------------------------
-      // LER UM USUÁRIO
+      // LER UM USUÃRIO
       // ---------------------------------------------------
 
       /*
-        O próprio usuário pode consultar seu perfil.
+        O prÃ³prio usuÃ¡rio pode consultar seu perfil.
 
-        Isso é necessário inclusive para o sistema descobrir:
+        Isso Ã© necessÃ¡rio inclusive para o sistema descobrir:
         companyId
         role
         active
@@ -346,61 +318,64 @@ service cloud.firestore {
           ||
           (
             activeUser()
-            && hasRole(['admin', 'gerente'])
-            && resource.data.companyId
-              == userDoc().data.companyId
+            && resource.data.companyId == userDoc().data.companyId
+            && hasPermission(
+              userDoc().data.companyId,
+              'usuarios',
+              ['admin', 'gerente']
+            )
           )
         );
 
 
       // ---------------------------------------------------
-      // LISTAR USUÁRIOS
+      // LISTAR USUÃRIOS
       // ---------------------------------------------------
 
       /*
-        Administradores podem listar usuários,
-        mas somente usuários da própria empresa.
+        Administradores podem listar usuÃ¡rios,
+        mas somente usuÃ¡rios da prÃ³pria empresa.
 
-        No JavaScript, a consulta deverá utilizar:
+        No JavaScript, a consulta deverÃ¡ utilizar:
 
         where("companyId", "==", companyId)
       */
 
       allow list: if activeUser()
-        && hasRole(['admin', 'gerente'])
+        && hasPermission(userDoc().data.companyId, 'usuarios', ['admin','gerente'])
         && resource.data.companyId
           == userDoc().data.companyId;
 
 
       // ---------------------------------------------------
-      // CRIAR PERFIL DE USUÁRIO
+      // CRIAR PERFIL DE USUÃRIO
       // ---------------------------------------------------
 
       /*
         Um administrador pode criar perfil somente
-        para sua própria empresa.
+        para sua prÃ³pria empresa.
       */
 
       allow create: if activeUser()
-        && hasRole(['admin'])
+        && userDoc().data.role == 'admin'
         && request.resource.data.companyId
           == userDoc().data.companyId
-        && validRole(request.resource.data.role);
+        && validRole(request.resource.data.role, userDoc().data.companyId);
 
 
       // ---------------------------------------------------
-      // ALTERAR USUÁRIO
+      // ALTERAR USUÃRIO
       // ---------------------------------------------------
 
       /*
-        Admin só pode alterar usuários da própria empresa.
+        Admin sÃ³ pode alterar usuÃ¡rios da prÃ³pria empresa.
 
-        Também impedimos que alguém altere o companyId
-        e transfira um usuário para outra empresa.
+        TambÃ©m impedimos que alguÃ©m altere o companyId
+        e transfira um usuÃ¡rio para outra empresa.
       */
 
       allow update: if activeUser()
-        && hasRole(['admin'])
+        && userDoc().data.role == 'admin'
 
         && resource.data.companyId
           == userDoc().data.companyId
@@ -408,11 +383,11 @@ service cloud.firestore {
         && request.resource.data.companyId
           == resource.data.companyId
 
-        && validRole(request.resource.data.role);
+        && validRole(request.resource.data.role, userDoc().data.companyId);
 
 
       // ---------------------------------------------------
-      // EXCLUSÃO
+      // EXCLUSÃƒO
       // ---------------------------------------------------
 
       allow delete: if false;
@@ -424,8 +399,8 @@ service cloud.firestore {
     // =====================================================
 
     /*
-      Qualquer documento que não possua uma regra
-      específica fica bloqueado.
+      Qualquer documento que nÃ£o possua uma regra
+      especÃ­fica fica bloqueado.
     */
 
     match /{document=**} {
@@ -433,3 +408,4 @@ service cloud.firestore {
     }
   }
 }
+

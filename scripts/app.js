@@ -8,13 +8,16 @@
   const DEFAULT_PERMISSION_CONFIG = { roles: [], users: {} };
   function loadPermissionConfig() { try { return { ...DEFAULT_PERMISSION_CONFIG, ...JSON.parse(localStorage.getItem(PERMISSIONS_KEY) || "{}") }; } catch { return { ...DEFAULT_PERMISSION_CONFIG }; } }
   let permissionConfig = loadPermissionConfig();
-  function savePermissionConfig() {
+  async function savePermissionConfig() {
     localStorage.setItem(PERMISSIONS_KEY, JSON.stringify(permissionConfig));
     if (cloudEnabled()) {
-      window.firebaseService.savePermissionConfig(permissionConfig).catch(error => {
+      try {
+        await window.firebaseService.savePermissionConfig(permissionConfig);
+      } catch (error) {
         console.error("Falha ao sincronizar cargos e permissões:", error);
         toast(error.message || "Não foi possível sincronizar as permissões com o Firebase.");
-      });
+        throw error;
+      }
     }
   }
 
@@ -10963,23 +10966,33 @@ if (
       );
 
 
-    $$('[data-save-user-permissions]').forEach(button => button.addEventListener("click", () => {
+    $$('[data-save-user-permissions]').forEach(button => button.addEventListener("click", async () => {
       if (!isAdmin) return toast("Somente administradores podem alterar permissões.");
       const target = state.users.find(user => user.id === button.dataset.saveUserPermissions);
       if (!target || target.id === currentUser.id) return toast("Não é possível alterar as próprias permissões por aqui.");
       const roleSelect = $(`[data-user-role="${target.id}"]`);
       const before = { role: target.role, override: permissionConfig.users[target.id] || null };
-      target.role = roleSelect?.value || target.role;
+      const nextRole = roleSelect?.value || target.role;
       const permissions = $$(`[data-user-permission="${target.id}"]:checked`).map(input => input.value);
-      permissionConfig.users[target.id] = { permissions };
-      savePermissionConfig();
-      logAudit("ATUALIZAR", "Permissões de usuário", `${target.name}: ${permissions.join(", ")}`, before, { role: target.role, permissions });
-      saveState();
-      toast("Ajustes salvos e enviados para o Firebase.");
-      renderUsers();
+      try {
+        if (cloudEnabled() && nextRole !== target.role) {
+          await window.firebaseService.setUserRole({ uid: target.id, role: nextRole });
+        }
+        target.role = nextRole;
+        permissionConfig.users[target.id] = { permissions };
+        if (cloudEnabled()) await window.firebaseService.savePermissionConfig(permissionConfig);
+        else savePermissionConfig();
+        logAudit("ATUALIZAR", "Permissões de usuário", `${target.name}: ${permissions.join(", ")}`, before, { role: target.role, permissions });
+        saveState();
+        toast("Cargo e permissões atualizados.");
+        renderUsers();
+      } catch (error) {
+        console.error("Falha ao atualizar cargo/permissões:", error);
+        toast(error.message || "Não foi possível salvar as permissões.");
+      }
     }));
 
-    $("#custom-role-form")?.addEventListener("submit", event => {
+    $("#custom-role-form")?.addEventListener("submit", async event => {
       event.preventDefault();
       if (!isAdmin) return toast("Somente administradores podem criar cargos.");
       const name = $("#custom-role-name").value.trim();
@@ -10988,22 +11001,35 @@ if (
       const permissions = $$('input[name="custom-role-permission"]:checked').map(input => input.value);
       const role = { id: `custom_${uid("role")}`, name, permissions };
       permissionConfig.roles.push(role);
-      savePermissionConfig();
-      logAudit("CRIAR", "Cargo personalizado", `${name}: ${permissions.join(", ")}`);
-      saveState();
-      toast("Cargo criado e sincronizado com o Firebase.");
-      renderUsers();
+      try {
+        await savePermissionConfig();
+        logAudit("CRIAR", "Cargo personalizado", `${name}: ${permissions.join(", ")}`);
+        saveState();
+        toast("Cargo criado e sincronizado com o Firebase.");
+        renderUsers();
+      } catch (error) {
+        permissionConfig.roles = permissionConfig.roles.filter(item => item.id !== role.id);
+        localStorage.setItem(PERMISSIONS_KEY, JSON.stringify(permissionConfig));
+        toast("Não foi possível salvar o cargo no Firebase.");
+      }
     });
-    $$('[data-delete-role]').forEach(button => button.addEventListener("click", () => {
+    $$('[data-delete-role]').forEach(button => button.addEventListener("click", async () => {
       if (!isAdmin) return toast("Somente administradores podem excluir cargos.");
       const role = permissionConfig.roles.find(item => item.id === button.dataset.deleteRole);
       if (!role) return;
       if (state.users.some(user => user.role === role.id)) return toast("Este cargo está atribuído a um funcionário. Reatribua o funcionário antes de excluir.");
+      const previousRoles = [...permissionConfig.roles];
       permissionConfig.roles = permissionConfig.roles.filter(item => item.id !== role.id);
-      savePermissionConfig();
-      logAudit("EXCLUIR", "Cargo personalizado", role.name);
-      saveState();
-      renderUsers();
+      try {
+        await savePermissionConfig();
+        logAudit("EXCLUIR", "Cargo personalizado", role.name);
+        saveState();
+        renderUsers();
+      } catch (error) {
+        permissionConfig.roles = previousRoles;
+        localStorage.setItem(PERMISSIONS_KEY, JSON.stringify(permissionConfig));
+        toast("Não foi possível excluir o cargo no Firebase.");
+      }
     }));
 
     const resetDialog =

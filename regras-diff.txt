@@ -1,0 +1,493 @@
+﻿diff --git a/firebase/firestore.rules b/firebase/firestore.rules
+index c90131c..10b67f9 100644
+--- a/firebase/firestore.rules
++++ b/firebase/firestore.rules
+@@ -12,424 +12,397 @@ service cloud.firestore {
+     }
+ 
+     function userExists() {
+       return signedIn()
+         && exists(
+           /databases/$(database)/documents/usuarios/$(request.auth.uid)
+         );
+     }
+ 
+     function userDoc() {
+       return get(
+         /databases/$(database)/documents/usuarios/$(request.auth.uid)
+       );
+     }
+ 
+     function activeUser() {
+       return userExists()
+         && userDoc().data.active == true;
+     }
+ 
+     function sameCompany(companyId) {
+       return activeUser()
+         && userDoc().data.companyId == companyId;
+     }
+ 
+     function hasRole(roles) {
+       return activeUser()
+         && userDoc().data.role in roles;
+     }
+ 
+-    function validRole(role) {
+-      return role in [
+-        'admin',
+-        'gerente',
+-        'vendedor',
+-        'estoquista',
+-        'financeiro'
+-      ];
++    function validRole(role, companyId) {
++      let configPath = /databases/$(database)/documents/empresas/$(companyId)/permissoes/config;
++      return role in ['admin', 'gerente', 'vendedor', 'estoquista', 'financeiro']
++        || (exists(configPath)
++          && ('rolePermissions' in get(configPath).data)
++          && role in get(configPath).data.rolePermissions.keys());
++    }
++
++    function hasPermission(companyId, module, legacyRoles) {
++      let configPath = /databases/$(database)/documents/empresas/$(companyId)/permissoes/config;
++      return sameCompany(companyId) && (
++        userDoc().data.role == 'admin'
++        || (!exists(configPath) && userDoc().data.role in legacyRoles)
++        || (exists(configPath)
++          && (
++            ('userPermissions' in get(configPath).data
++              && request.auth.uid in get(configPath).data.userPermissions.keys()
++              && module in get(configPath).data.userPermissions[request.auth.uid])
++            || (
++              (!('userPermissions' in get(configPath).data)
++                || !(request.auth.uid in get(configPath).data.userPermissions.keys()))
++              && 'rolePermissions' in get(configPath).data
++              && userDoc().data.role in get(configPath).data.rolePermissions.keys()
++              && module in get(configPath).data.rolePermissions[userDoc().data.role]
++            )
++            || (
++              (!('userPermissions' in get(configPath).data) || !('rolePermissions' in get(configPath).data))
++              && userDoc().data.role in legacyRoles
++            )
++          ))
++      );
+     }
+ 
+ 
+     // =====================================================
+     // EMPRESAS
+     // =====================================================
+ 
+     match /empresas/{companyId} {
+ 
+       // Usu├írio s├│ pode visualizar sua pr├│pria empresa.
+       allow read: if sameCompany(companyId);
+ 
+       // Somente administrador pode alterar
+       // informa├º├Áes da pr├│pria empresa.
+       allow create, update: if sameCompany(companyId)
+-        && hasRole(['admin']);
++        && hasPermission(companyId, 'configuracoes', ['admin']);
+ 
+       allow delete: if false;
+ 
+ 
+       // ===================================================
+       // PRODUTOS
+       // ===================================================
+ 
+       match /produtos/{produtoId} {
+ 
+-        allow read: if sameCompany(companyId);
++        allow read: if hasPermission(companyId, 'produtos', ['admin','gerente','vendedor','estoquista']);
+ 
+         allow create, update: if sameCompany(companyId)
+-          && hasRole([
+-            'admin',
+-            'gerente',
+-            'estoquista'
+-          ]);
++          && hasPermission(companyId, 'produtos', ['admin','gerente','estoquista']);
+ 
+         allow delete: if false;
+       }
+ 
+ 
+       // ===================================================
+       // CLIENTES
+       // ===================================================
+ 
+       match /clientes/{clienteId} {
+ 
+-        allow read: if sameCompany(companyId);
++        allow read: if hasPermission(companyId, 'clientes', ['admin','gerente','vendedor']);
+ 
+         allow create, update: if sameCompany(companyId)
+-          && hasRole([
+-            'admin',
+-            'gerente',
+-            'vendedor'
+-          ]);
++          && hasPermission(companyId, 'clientes', ['admin','gerente','vendedor']);
+ 
+         allow delete: if false;
+       }
+ 
+ 
+       // ===================================================
+       // FORNECEDORES
+       // ===================================================
+ 
+       match /fornecedores/{fornecedorId} {
+ 
+-        allow read: if sameCompany(companyId);
++        allow read: if hasPermission(companyId, 'fornecedores', ['admin','gerente','estoquista']);
+ 
+         allow create, update: if sameCompany(companyId)
+-          && hasRole([
+-            'admin',
+-            'gerente',
+-            'estoquista'
+-          ]);
++          && hasPermission(companyId, 'fornecedores', ['admin','gerente','estoquista']);
+ 
+         allow delete: if false;
+       }
+ 
+ 
+       // ===================================================
+       // VENDAS
+       // ===================================================
+ 
+       match /vendas/{vendaId} {
+ 
+-        allow read: if sameCompany(companyId);
++        allow read: if hasPermission(companyId, 'pdv', ['admin','gerente','vendedor']);
+ 
+         allow create: if sameCompany(companyId)
+-          && hasRole([
+-            'admin',
+-            'gerente',
+-            'vendedor'
+-          ]);
++          && hasPermission(companyId, 'pdv', ['admin','gerente','vendedor']);
+ 
+         allow update: if sameCompany(companyId)
+-          && hasRole([
+-            'admin',
+-            'gerente'
+-          ]);
++          && hasPermission(companyId, 'pdv', ['admin','gerente']);
+ 
+         allow delete: if false;
+       }
+ 
+ 
+       // ===================================================
+       // MOVIMENTA├ç├òES DE ESTOQUE
+       // ===================================================
+ 
+       match /movimentacoesEstoque/{movimentoId} {
+ 
+-        allow read: if sameCompany(companyId);
++        allow read: if hasPermission(companyId, 'estoque', ['admin','gerente','estoquista']);
+ 
+         allow create: if sameCompany(companyId)
+-          && hasRole([
+-            'admin',
+-            'gerente',
+-            'estoquista'
+-          ]);
++          && hasPermission(companyId, 'estoque', ['admin','gerente','estoquista']);
+ 
+         allow update, delete: if false;
+       }
+ 
+ 
+       // ===================================================
+       // COMPRAS
+       // ===================================================
+ 
+       match /compras/{compraId} {
+ 
+         allow read: if sameCompany(companyId)
+-          && hasRole([
+-            'admin',
+-            'gerente',
+-            'estoquista',
+-            'financeiro'
+-          ]);
++          && hasPermission(companyId, 'compras', ['admin','gerente','estoquista','financeiro']);
+ 
+         allow create: if sameCompany(companyId)
+-          && hasRole([
+-            'admin',
+-            'gerente',
+-            'estoquista'
+-          ]);
++          && hasPermission(companyId, 'compras', ['admin','gerente','estoquista']);
+ 
+         allow update: if sameCompany(companyId)
+-          && hasRole([
+-            'admin',
+-            'gerente'
+-          ]);
++          && hasPermission(companyId, 'compras', ['admin','gerente']);
+ 
+         allow delete: if false;
+       }
+ 
+ 
+       // ===================================================
+       // FINANCEIRO
+       // ===================================================
+ 
+       match /financeiro/{lancamentoId} {
+ 
+         allow read: if sameCompany(companyId)
+-          && hasRole([
+-            'admin',
+-            'gerente',
+-            'financeiro'
+-          ]);
++          && hasPermission(companyId, 'financeiro', ['admin','gerente','financeiro']);
+ 
+         allow create, update: if sameCompany(companyId)
+-          && hasRole([
+-            'admin',
+-            'gerente',
+-            'financeiro'
+-          ]);
++          && hasPermission(companyId, 'financeiro', ['admin','gerente','financeiro']);
+ 
+         allow delete: if false;
+       }
+ 
+ 
+       // ===================================================
+       // CAIXAS
+       // ===================================================
+ 
+       match /caixas/{caixaId} {
+ 
+-        allow read: if sameCompany(companyId);
++        allow read: if hasPermission(companyId, 'caixa', ['admin','gerente','vendedor','financeiro']);
+ 
+         allow create, update: if sameCompany(companyId)
+-          && hasRole([
+-            'admin',
+-            'gerente',
+-            'vendedor',
+-            'financeiro'
+-          ]);
++          && hasPermission(companyId, 'caixa', ['admin','gerente','vendedor','financeiro']);
+ 
+         allow delete: if false;
+       }
+ 
+ 
+       // ===================================================
+       // AUDITORIA
+       // ===================================================
+ 
+       match /auditoria/{eventoId} {
+ 
+         allow read: if sameCompany(companyId)
+-          && hasRole([
+-            'admin'
+-          ]);
++          && hasPermission(companyId, 'auditoria', ['admin']);
+ 
+         allow create: if sameCompany(companyId);
+ 
+         allow update, delete: if false;
+       }
+ 
+ 
+       // ===================================================
+       // CARGOS E PERMISS├òES PERSONALIZADAS
+       // ===================================================
+ 
+       match /permissoes/{configId} {
+         allow read: if sameCompany(companyId);
+         allow create, update: if sameCompany(companyId)
+-          && hasRole(['admin']);
++          && userDoc().data.role == 'admin';
+         allow delete: if false;
+       }
+ 
+ 
+       // ===================================================
+       // CONTADORES
+       // ===================================================
+ 
+       match /contadores/{contadorId} {
+ 
+         allow read: if sameCompany(companyId);
+ 
+         // Altera├º├Áes devem ser feitas pelas Cloud Functions.
+         allow write: if false;
+       }
+ 
+ 
+       // ===================================================
+       // CONFIGURA├ç├òES
+       // ===================================================
+ 
+       match /configuracoes/{configId} {
+ 
+         allow read: if sameCompany(companyId);
+ 
+         allow create, update: if sameCompany(companyId)
+-          && hasRole([
+-            'admin',
+-            'gerente'
+-          ]);
++          && hasPermission(companyId, 'configuracoes', ['admin','gerente']);
+ 
+         allow delete: if false;
+       }
+ 
+ 
+       // ===================================================
+       // OUTRAS SUBCOLE├ç├òES N├âO CONFIGURADAS
+       // ===================================================
+ 
+       /*
+         Seguran├ºa por padr├úo.
+ 
+         Se futuramente criarmos uma nova cole├º├úo dentro
+         da empresa, teremos que criar uma regra espec├¡fica
+         para ela.
+       */
+ 
+       match /{document=**} {
+         allow read, write: if false;
+       }
+     }
+ 
+ 
+     // =====================================================
+     // USU├üRIOS
+     // =====================================================
+ 
+     match /usuarios/{usuarioId} {
+ 
+       // ---------------------------------------------------
+       // LER UM USU├üRIO
+       // ---------------------------------------------------
+ 
+       /*
+         O pr├│prio usu├írio pode consultar seu perfil.
+ 
+         Isso ├® necess├írio inclusive para o sistema descobrir:
+         companyId
+         role
+         active
+       */
+ 
+       allow get: if signedIn()
+         && (
+           request.auth.uid == usuarioId
+           ||
+           (
+             activeUser()
+-            && hasRole(['admin', 'gerente'])
+-            && resource.data.companyId
+-              == userDoc().data.companyId
++            && resource.data.companyId == userDoc().data.companyId
++            && hasPermission(
++              userDoc().data.companyId,
++              'usuarios',
++              ['admin', 'gerente']
++            )
+           )
+         );
+ 
+ 
+       // ---------------------------------------------------
+       // LISTAR USU├üRIOS
+       // ---------------------------------------------------
+ 
+       /*
+         Administradores podem listar usu├írios,
+         mas somente usu├írios da pr├│pria empresa.
+ 
+         No JavaScript, a consulta dever├í utilizar:
+ 
+         where("companyId", "==", companyId)
+       */
+ 
+       allow list: if activeUser()
+-        && hasRole(['admin', 'gerente'])
++        && hasPermission(userDoc().data.companyId, 'usuarios', ['admin','gerente'])
+         && resource.data.companyId
+           == userDoc().data.companyId;
+ 
+ 
+       // ---------------------------------------------------
+       // CRIAR PERFIL DE USU├üRIO
+       // ---------------------------------------------------
+ 
+       /*
+         Um administrador pode criar perfil somente
+         para sua pr├│pria empresa.
+       */
+ 
+       allow create: if activeUser()
+-        && hasRole(['admin'])
++        && userDoc().data.role == 'admin'
+         && request.resource.data.companyId
+           == userDoc().data.companyId
+-        && validRole(request.resource.data.role);
++        && validRole(request.resource.data.role, userDoc().data.companyId);
+ 
+ 
+       // ---------------------------------------------------
+       // ALTERAR USU├üRIO
+       // ---------------------------------------------------
+ 
+       /*
+         Admin s├│ pode alterar usu├írios da pr├│pria empresa.
+ 
+         Tamb├®m impedimos que algu├®m altere o companyId
+         e transfira um usu├írio para outra empresa.
+       */
+ 
+       allow update: if activeUser()
+-        && hasRole(['admin'])
++        && userDoc().data.role == 'admin'
+ 
+         && resource.data.companyId
+           == userDoc().data.companyId
+ 
+         && request.resource.data.companyId
+           == resource.data.companyId
+ 
+-        && validRole(request.resource.data.role);
++        && validRole(request.resource.data.role, userDoc().data.companyId);
+ 
+ 
+       // ---------------------------------------------------
+       // EXCLUS├âO
+       // ---------------------------------------------------
+ 
+       allow delete: if false;
+     }
+ 
+ 
+     // =====================================================
+     // BLOQUEIO GERAL
+     // =====================================================
+ 
+     /*
+       Qualquer documento que n├úo possua uma regra
+       espec├¡fica fica bloqueado.
+     */
+ 
+     match /{document=**} {
+       allow read, write: if false;
+     }
+   }
+ }
