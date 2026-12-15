@@ -3296,6 +3296,15 @@ if (
           } catch (firstCameraError) {
             // Após uma falha de start, a instância pode ficar parcialmente
             // inicializada. Limpamos e criamos outra antes da tentativa alternativa.
+            // Em alguns aparelhos Android, start() pode rejeitar depois de
+            // adquirir parcialmente a câmera. clear() sozinho não garante
+            // que a faixa de vídeo seja encerrada; pare a instância antes
+            // de limpar e tentar novamente com o ID da câmera.
+            try {
+              await scanner.stop();
+            } catch (stopError) {
+              console.warn("A primeira tentativa não tinha uma transmissão ativa para parar:", stopError);
+            }
             try {
               await scanner.clear();
             } catch (clearError) {
@@ -3357,15 +3366,17 @@ if (
           if (
             failedScanner
           ) {
-
+            // Garante a liberação da câmera também quando a tentativa
+            // principal e a alternativa falham durante a inicialização.
             try {
-
+              await failedScanner.stop();
+            } catch (stopError) {
+              console.warn("Não foi possível parar a câmera após a falha:", stopError);
+            }
+            try {
               await failedScanner.clear();
-
             } catch (clearError) {
-
-              // Ignora falha de limpeza.
-
+              console.warn("Não foi possível limpar o leitor após a falha:", clearError);
             }
           }
 
