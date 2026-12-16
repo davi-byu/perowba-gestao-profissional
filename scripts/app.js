@@ -252,250 +252,59 @@
   }
 
   function showImprovementsNotice() {
+    // Comunicado das atualizações publicadas em 14 e 15/12/2026.
+    // A janela fica disponível por três dias para todos os usuários.
+    const now = new Date();
+    const start = new Date("2026-12-15T00:00:00-03:00");
+    const end = new Date("2026-12-18T00:00:00-03:00");
+    if (now < start || now >= end || document.querySelector("#system-updates-modal")) return;
 
-    const now =
-      new Date();
-
-    const start =
-      new Date(
-        "2026-09-17T00:44:00-03:00"
-      );
-
-    const end =
-      new Date(
-        start.getTime() +
-        24 * 60 * 60 * 1000
-      );
-
-    if (
-      now < start ||
-      now >= end
-    ) {
-      return;
-    }
-
-    if (
-      document.querySelector(
-        "#system-updates-modal"
-      )
-    ) {
-      return;
-    }
-
-    const userId =
-      String(
-        currentUser?.id ||
-        currentUser?.uid ||
-        "usuario"
-      );
-
-    const storageKey =
-      `perowba-melhorias-20260917-${userId}`;
-
-    let noticeState = {
-      count: 0,
-      lastShownAt: 0
-    };
-
+    const userId = String(currentUser?.id || currentUser?.uid || "usuario");
+    const storageKey = `perowba-melhorias-20261215-${userId}`;
+    const todayKey = now.toLocaleDateString("en-CA");
     try {
-
-      const saved =
-        JSON.parse(
-          localStorage.getItem(
-            storageKey
-          ) || "{}"
-        );
-
-      noticeState = {
-        count:
-          Number(saved.count || 0),
-
-        lastShownAt:
-          Number(
-            saved.lastShownAt || 0
-          )
-      };
-
+      const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
+      // Exibe novamente em um novo dia, mas não repete a cada atualização de tela.
+      if (saved.lastShownDate === todayKey) return;
+      localStorage.setItem(storageKey, JSON.stringify({ lastShownDate: todayKey }));
     } catch (error) {
-
-      noticeState = {
-        count: 0,
-        lastShownAt: 0
-      };
+      console.warn("Não foi possível registrar a exibição do comunicado.", error);
     }
 
-    if (
-      noticeState.count >= 4
-    ) {
-      return;
-    }
-
-    const sixHours =
-      6 * 60 * 60 * 1000;
-
-    if (
-      noticeState.lastShownAt &&
-      now.getTime() -
-        noticeState.lastShownAt <
-        sixHours
-    ) {
-      return;
-    }
-
-    noticeState.count += 1;
-
-    noticeState.lastShownAt =
-      now.getTime();
-
-    localStorage.setItem(
-      storageKey,
-      JSON.stringify(
-        noticeState
-      )
-    );
-
-    const modal =
-      document.createElement(
-        "div"
-      );
-
-    modal.id =
-      "system-updates-modal";
-
-    modal.setAttribute(
-      "role",
-      "dialog"
-    );
-
-    modal.setAttribute(
-      "aria-modal",
-      "true"
-    );
-
+    const modal = document.createElement("div");
+    modal.id = "system-updates-modal";
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-labelledby", "system-updates-title");
     modal.innerHTML = `
-      <div style="
-        width:min(92vw,520px);
-        max-height:90vh;
-        overflow:auto;
-        background:#ffffff;
-        border-radius:18px;
-        padding:24px;
-        box-shadow:0 24px 70px rgba(15,23,42,.28);
-      ">
-
-        <div style="
-          font-size:2rem;
-          margin-bottom:8px;
-        ">
-          &#128640;
-        </div>
-
-        <h2 style="
-          margin:0 0 8px;
-          color:#0f172a;
-        ">
-          Novidades no Perowba Gestão
-        </h2>
-
-        <p style="
-          margin:0 0 18px;
-          color:#475569;
-          line-height:1.55;
-        ">
-          O PDV recebeu novas melhorias para deixar
-          suas vendas mais rápidas, claras e seguras.
+      <div style="width:min(92vw,540px);max-height:90vh;overflow:auto;background:#fff;border-radius:18px;padding:24px;box-shadow:0 24px 70px rgba(15,23,42,.28)">
+        <div style="font-size:2rem;margin-bottom:8px" aria-hidden="true">&#128640;</div>
+        <h2 id="system-updates-title" style="margin:0 0 8px;color:#0f172a">Novidades no Perowba Gestão</h2>
+        <p style="margin:0 0 18px;color:#475569;line-height:1.55">
+          Nos dias 14 e 15 de dezembro realizamos melhorias para tornar o sistema mais prático, rápido e seguro.
         </p>
-
-        <div style="
-          display:grid;
-          gap:10px;
-          color:#334155;
-          line-height:1.45;
-        ">
-
-          <div>
-            &#9989; Nova confirmação visual ao finalizar uma venda.
-          </div>
-
-          <div>
-            &#9989; Desconto agora aparece e atualiza o total no carrinho.
-          </div>
-
-          <div>
-            &#9989; Nova opção de taxa adicional na venda.
-          </div>
-
-          <div>
-            &#9989; Total e lucro estimado atualizados automaticamente.
-          </div>
-
-          <div>
-            &#9989; Nova tela vermelha quando uma venda não é concluída.
-          </div>
-
-          <div>
-            &#9989; Mensagens de erro mais claras e amigáveis.
-          </div>
-
+        <div style="display:grid;gap:11px;color:#334155;line-height:1.5">
+          <div>&#9989; Leitor de câmera com leitura contínua e ajustes na experiência de escaneamento.</div>
+          <div>&#9989; Melhorias na consulta de produtos e no controle da pesquisa no PDV, incluindo limpeza pelo teclado e botão.</div>
+          <div>&#9989; Ajustes na identificação das opções de consulta de produto e estoque.</div>
+          <div>&#9989; Correções de permissões de usuários e regras de acesso ao Firestore.</div>
+          <div>&#9989; Melhorias de estabilidade e segurança na comunicação com o Firebase.</div>
         </div>
-
-        <p style="
-          margin:18px 0 0;
-          color:#64748b;
-          font-size:.85rem;
-          line-height:1.4;
-        ">
-          Este aviso ficará disponível por apenas 24 horas.
+        <p style="margin:18px 0 0;color:#64748b;font-size:.85rem;line-height:1.4">
+          Este comunicado ficará disponível até 18 de dezembro de 2026.
         </p>
-
-        <button
-          id="close-system-updates"
-          type="button"
-          style="
-            width:100%;
-            margin-top:22px;
-            border:0;
-            border-radius:12px;
-            padding:13px 18px;
-            background:#0f172a;
-            color:#ffffff;
-            font-size:1rem;
-            font-weight:700;
-            cursor:pointer;
-          ">
-          Entendi
+        <button id="close-system-updates" type="button" style="width:100%;margin-top:22px;border:0;border-radius:12px;padding:13px 18px;background:#0f766e;color:#fff;font-size:1rem;font-weight:700;cursor:pointer">
+          Entendi, continuar
         </button>
-
-      </div>
-    `;
-
-    Object.assign(
-      modal.style,
-      {
-        position: "fixed",
-        inset: "0",
-        zIndex: "99999",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "20px",
-        background:
-          "rgba(15,23,42,.65)"
-      }
-    );
-
-    document.body.appendChild(
-      modal
-    );
-
-    document
-      .querySelector(
-        "#close-system-updates"
-      )
-      ?.addEventListener(
-        "click",
-        () => modal.remove()
-      );
+      </div>`;
+    Object.assign(modal.style, {
+      position: "fixed", inset: "0", zIndex: "99999", display: "flex",
+      alignItems: "center", justifyContent: "center", padding: "20px",
+      background: "rgba(15,23,42,.65)"
+    });
+    document.body.appendChild(modal);
+    modal.querySelector("#close-system-updates")?.addEventListener("click", () => modal.remove());
+    modal.addEventListener("click", event => { if (event.target === modal) modal.remove(); });
   }
 
   function showApp() {
@@ -5564,57 +5373,9 @@ if (
                   Tamanhos e quantidades
                 </span>
 
-                <div
-                  id="product-sizes-grid"
-                  style="
-                    display:grid;
-                    grid-template-columns:repeat(8,minmax(52px,1fr));
-                    gap:8px;
-                    align-items:start;
-                  ">
-
-                  ${["26","27","28","29","30","31","32","33","34","35","36","37","38","39","40","41","42","43","44","45","46","47"].map(size => `
-                    <div
-                      style="
-                        border:1px solid #d9e2ec;
-                        border-radius:8px;
-                        background:#fff;
-                        padding:6px;
-                        text-align:center;
-                      ">
-
-                      <div
-                        style="
-                          font-size:12px;
-                          font-weight:700;
-                          margin-bottom:4px;
-                        ">
-                        ${size}
-                      </div>
-
-                      <input
-                        class="product-size-stock"
-                        data-size="${size}"
-                        type="number"
-                        min="0"
-                        step="1"
-                        value="0"
-                        style="
-                          width:100%;
-                          height:30px;
-                          border-radius:6px;
-                          text-align:center;
-                          padding:2px 4px;
-                          font-size:13px;
-                        ">
-                    </div>
-                  `).join("")}
-
-                </div>
-
-                <small class="muted">
-                  Informe a quantidade disponível de cada tamanho.
-                </small>
+                <div id="product-sizes-list"></div>
+                <button id="add-product-size" type="button" class="btn secondary small-btn" style="margin-top:8px">+ Adicionar tamanho</button>
+                <small class="muted">Digite manualmente os tamanhos utilizados e informe o estoque de cada um.</small>
               </div>
 
               <div style="grid-column:1 / -1;border:1px solid #dbe3ec;border-radius:10px;padding:12px 14px;background:#f0f9ff">
@@ -5683,12 +5444,28 @@ if (
     const variantsContainer = $("#product-variants-container");
     const variantsList = $("#product-variants-list");
 
+    const makeInternalVariationCode = () => {
+      const token = (typeof crypto !== "undefined" && crypto.randomUUID)
+        ? crypto.randomUUID().replace(/-/g, "").slice(0, 10)
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+      return `PWB-VAR-${token}`.toUpperCase();
+    };
+
     const addVariantRow = (variant = {}) => {
       const row = document.createElement("div");
       row.className = "product-variant-row";
-      row.style.cssText = "display:grid;grid-template-columns:1.2fr 1.4fr .8fr auto;gap:8px;align-items:end;margin:8px 0;padding:10px;border:1px solid #dbe3ec;border-radius:8px;background:#fff";
-      row.innerHTML = `<label>Cor / modelo<input class="product-variant-name" required placeholder="Ex.: Preto" value="${escapeHTML(variant.size || "")}"></label><label>Código de barras<input class="product-variant-barcode" placeholder="Código individual" value="${escapeHTML(variant.barcode || "")}"></label><label>Estoque<input class="product-variant-stock" type="number" min="0" step="1" value="${Number(variant.stock || 0)}"></label><button type="button" class="btn danger small-btn remove-product-variant" aria-label="Remover variação">✕</button>`;
-      row.querySelector(".remove-product-variant").addEventListener("click", () => { row.remove(); updateVariantStockTotal?.(); });
+      row.style.cssText = "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end;margin:8px 0;padding:10px;border:1px solid #dbe3ec;border-radius:8px;background:#fff";
+      const name = variant.variationName || variant.color || variant.model || variant.size || "";
+      const size = variant.variationName ? (variant.variationSize || "") : "";
+      const internalCode = variant.internalCode || makeInternalVariationCode();
+      row.innerHTML = `
+        <label>Cor / modelo<input class="product-variant-name" required placeholder="Ex.: Preto" value="${escapeHTML(name)}"></label>
+        <label>Tamanho<input class="product-variant-size" placeholder="Ex.: M, 40" value="${escapeHTML(size)}"></label>
+        <label>Código interno<input class="product-variant-internal" readonly value="${escapeHTML(internalCode)}" title="Código gerado automaticamente"></label>
+        <label>Código de barras<input class="product-variant-barcode" placeholder="Opcional" value="${escapeHTML(variant.barcode || "")}"></label>
+        <label>Estoque<input class="product-variant-stock" type="number" min="0" step="1" value="${Number(variant.stock || 0)}"></label>
+        <button type="button" class="btn danger small-btn remove-product-variant" aria-label="Remover variação">✕</button>`;
+      row.querySelector(".remove-product-variant").addEventListener("click", () => { row.remove(); updateVariantStockTotal(); });
       variantsList.appendChild(row);
     };
     window.__perowbaAddVariantRow = addVariantRow;
@@ -5710,6 +5487,24 @@ if (
       if (useVariantsInput?.checked) $("#product-stock").value = total;
     };
     variantsList?.addEventListener("input", event => { if (event.target.matches(".product-variant-stock")) updateVariantStockTotal(); });
+
+    const sizesList = $("#product-sizes-list");
+    const addSizeRow = (item = {}) => {
+      const row = document.createElement("div");
+      row.className = "product-size-row";
+      row.style.cssText = "display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;margin:8px 0;padding:9px;border:1px solid #dbe3ec;border-radius:8px;background:#fff";
+      row.innerHTML = `<label>Tamanho<input class="product-size-name" required placeholder="Ex.: 38, P, GG" value="${escapeHTML(item.size || "")}"></label><label>Estoque<input class="product-size-stock" type="number" min="0" step="1" value="${Number(item.stock || 0)}"></label><button type="button" class="btn danger small-btn remove-product-size" aria-label="Remover tamanho">✕</button>`;
+      row.querySelector(".remove-product-size").addEventListener("click", () => { row.remove(); updateSizeStockTotal(); });
+      sizesList.appendChild(row);
+    };
+    $("#add-product-size")?.addEventListener("click", () => addSizeRow());
+    sizesList?.addEventListener("input", event => {
+      if (event.target.matches(".product-size-stock")) updateSizeStockTotal();
+    });
+    const updateSizeStockTotal = () => {
+      if (useSizesInput?.checked) $("#product-stock").value = calculateProductSizesStock();
+    };
+    window.__perowbaAddSizeRow = addSizeRow;
 
     function calculateProductSizesStock() {
       return $$(".product-size-stock")
@@ -5735,6 +5530,10 @@ if (
           !enabled
         );
 
+      if (enabled && sizesList && !sizesList.children.length) {
+        addSizeRow();
+      }
+
       const stockInput =
         $("#product-stock");
 
@@ -5754,23 +5553,6 @@ if (
         "change",
         updateProductSizesVisibility
       );
-
-    $$(".product-size-stock").forEach(
-      input =>
-        input.addEventListener(
-          "input",
-          () => {
-            if (
-              !useSizesInput?.checked
-            ) {
-              return;
-            }
-
-            $("#product-stock").value =
-              calculateProductSizesStock();
-          }
-        )
-    );
 
     updateProductSizesVisibility();
 
@@ -5942,31 +5724,16 @@ if (
 
     const sizes =
       useSizes
-        ? Array.from(
-            document.querySelectorAll(
-              ".product-size-stock"
-            )
-          ).map(input => {
-
-            const size =
-              String(
-                input.dataset.size || ""
-              ).trim();
-
+        ? [...document.querySelectorAll(".product-size-row")].map(row => {
+            const size = String(row.querySelector(".product-size-name")?.value || "").trim();
             return {
               size,
-              stock:
-                Number(
-                  input.value || 0
-                ),
-              barcode:
-                generateProductSizeBarcode(
-                  productBarcode,
-                  size
-                )
+              stock: Number(row.querySelector(".product-size-stock")?.value || 0),
+              barcode: generateProductSizeBarcode(productBarcode, size)
             };
-          })
+          }).filter(item => item.size)
         : [];
+    if (useSizes && !sizes.length) return toast("Adicione pelo menos um tamanho e informe sua identificação.");
 
     const useVariants = Boolean($("#product-use-variants")?.checked);
     if (useVariants && !productBarcode) {
@@ -5975,11 +5742,20 @@ if (
       $("#product-barcode").value = productBarcode;
     }
     const variants = useVariants
-      ? [...document.querySelectorAll(".product-variant-row")].map((row, index) => {
+      ? [...document.querySelectorAll(".product-variant-row")].map(row => {
           const label = String(row.querySelector(".product-variant-name")?.value || "").trim();
+          const variationSize = String(row.querySelector(".product-variant-size")?.value || "").trim();
+          const internalCode = String(row.querySelector(".product-variant-internal")?.value || makeInternalVariationCode()).trim();
           const typedBarcode = String(row.querySelector(".product-variant-barcode")?.value || "").trim();
-          return { size: label, stock: Number(row.querySelector(".product-variant-stock")?.value || 0), barcode: typedBarcode || generateProductSizeBarcode(productBarcode, String(index + 1)) };
-        }).filter(item => item.size)
+          return {
+            size: variationSize ? `${label} - ${variationSize}` : label,
+            variationName: label,
+            variationSize,
+            internalCode,
+            stock: Number(row.querySelector(".product-variant-stock")?.value || 0),
+            barcode: typedBarcode || generateProductSizeBarcode(productBarcode, internalCode.slice(-8))
+          };
+        }).filter(item => item.variationName)
       : [];
     if (useVariants && !variants.length) return toast("Adicione pelo menos uma variação e informe sua cor ou modelo.");
     const effectiveSizes = useVariants ? variants : sizes;
@@ -7969,21 +7745,11 @@ if (
                 !productUsesSizes
               );
 
-            $$(".product-size-stock").forEach(
-              input => {
-                const saved =
-                  savedSizes.find(
-                    item =>
-                      String(item.size) ===
-                      String(input.dataset.size)
-                  );
-
-                input.value =
-                  saved
-                    ? Number(saved.stock || 0)
-                    : 0;
-              }
-            );
+            $("#product-sizes-list").innerHTML = "";
+            if (productUsesSizes) {
+              savedSizes.forEach(item => window.__perowbaAddSizeRow?.(item));
+              if (!savedSizes.length) window.__perowbaAddSizeRow?.();
+            }
 
             $("#cancel-product-edit")
               .classList
