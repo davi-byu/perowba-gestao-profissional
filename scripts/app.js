@@ -4884,6 +4884,38 @@ if (
   }
 
   // =========================================================
+  // PRODUCT SKU GENERATOR
+  // =========================================================
+
+  function generateInternalProductSku(excludeProductId = "") {
+    const createDigits = () => {
+      if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+        const values = new Uint32Array(2);
+        window.crypto.getRandomValues(values);
+        return Array.from(values)
+          .map(value => String(value % 100000).padStart(5, "0"))
+          .join("")
+          .slice(0, 8);
+      }
+
+      return String(Math.floor(Math.random() * 100000000)).padStart(8, "0");
+    };
+
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const sku = `PWB-SKU-${createDigits()}`;
+      const alreadyExists = state.products.some(product =>
+        product.id !== excludeProductId &&
+        String(product.sku || "").trim().toUpperCase() === sku
+      );
+
+      if (!alreadyExists) return sku;
+    }
+
+    throw new Error("Não foi possível gerar um SKU exclusivo. Tente novamente.");
+  }
+
+
+  // =========================================================
   // PRODUCT BARCODE GENERATOR
   // =========================================================
 
@@ -5228,7 +5260,14 @@ if (
             <form id="product-form" class="form-grid two-columns">
               <input type="hidden" id="product-id">
               <label>Nome*<input id="product-name" required></label>
-              <label>SKU*<input id="product-sku" required></label>
+              <div class="product-sku-field">
+                <label for="product-sku">SKU*</label>
+                <div style="display:flex;gap:8px;align-items:center">
+                  <input id="product-sku" required autocomplete="off" placeholder="Digite ou gere automaticamente" style="flex:1;min-width:0">
+                  <button id="generate-product-sku" class="btn secondary" type="button">Gerar SKU</button>
+                </div>
+                <small class="muted">Você pode informar um SKU manualmente ou gerar um código exclusivo automaticamente.</small>
+              </div>
               <div class="product-barcode-field">
 
                 <span class="product-barcode-label">
@@ -5434,6 +5473,17 @@ if (
     `;
 
     $("#product-form").addEventListener("submit", saveProduct);
+
+    $("#generate-product-sku").addEventListener("click", () => {
+      try {
+        const currentProductId = $("#product-id").value || "";
+        $("#product-sku").value = generateInternalProductSku(currentProductId);
+        $("#product-sku").focus();
+        toast("SKU gerado com sucesso.");
+      } catch (error) {
+        toast(error.message || "Não foi possível gerar o SKU.");
+      }
+    });
 
     const useSizesInput =
       $("#product-use-sizes");
@@ -5849,9 +5899,9 @@ if (
     if (
       state.products.some(
         p =>
-          p.sku.toLowerCase() ===
+          String(p.sku || "").trim().toLowerCase() ===
           payload.sku.toLowerCase() &&
-          p.id !== id
+          p.id !== targetId
       )
     ) {
       return toast(
