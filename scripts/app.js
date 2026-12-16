@@ -2517,6 +2517,11 @@
         );
 
 
+        // Limpa o campo após adicionar o produto com sucesso e
+        // mantém o foco para permitir a próxima leitura do scanner.
+        pdvSearch.value = "";
+        pdvSearch.focus();
+
         refreshPdvCartAfterScan();
 
         return true;
