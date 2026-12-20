@@ -3765,8 +3765,13 @@ if (
             const product =
               state.products.find(
                 p =>
-                  p.id ===
-                  btn.dataset.addProduct
+                  String(p.id) ===
+                  String(btn.dataset.addProduct)
+              ) ||
+              activeProducts.find(
+                p =>
+                  String(p.id) ===
+                  String(btn.dataset.addProduct)
               );
 
             if (!product) {
