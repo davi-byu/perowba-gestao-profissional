@@ -1899,13 +1899,20 @@
 
           const matchedSize =
             sizes.find(
-              sizeItem =>
-                String(
+              sizeItem => {
+                // Compatibilidade com produtos antigos: reconstrói o
+                // código da variação quando ele não estiver salvo.
+                const savedBarcode = String(
                   sizeItem.barcode || ""
-                )
-                  .trim()
-                  .toLowerCase() ===
-                  normalizedCode
+                ).trim().toLowerCase();
+
+                const generatedBarcode = String(
+                  generateProductSizeBarcode(item.barcode, sizeItem.size) || ""
+                ).trim().toLowerCase();
+
+                return savedBarcode === normalizedCode ||
+                  generatedBarcode === normalizedCode;
+              }
             );
 
 
@@ -2610,8 +2617,8 @@
 
         const filtered =
           activeProducts.filter(
-            product =>
-              [
+            product => {
+              const matchesProductFields = [
                 product.name,
                 product.sku,
                 product.barcode
@@ -2620,7 +2627,26 @@
                   String(value || "")
                     .toLowerCase()
                     .includes(term)
-              )
+              );
+
+              // Também permite pesquisar pelo tamanho (ex.: 39/40)
+              // e pelo código de barras específico de cada tamanho.
+              const matchesSize = Array.isArray(product.sizes) &&
+                product.sizes.some(sizeItem =>
+                  [
+                    sizeItem.size,
+                    sizeItem.barcode,
+                    generateProductSizeBarcode(product.barcode, sizeItem.size)
+                  ].some(value =>
+                    String(value || "")
+                      .trim()
+                      .toLowerCase()
+                      .includes(term)
+                  )
+                );
+
+              return matchesProductFields || matchesSize;
+            }
           );
 
 
