@@ -5099,7 +5099,7 @@ if (
   function isValidInternalEan13(value) {
     const code = String(value || "").trim();
 
-    if (!/^\\d{13}$/.test(code)) {
+    if (!/^\d{13}$/.test(code)) {
       return false;
     }
 
@@ -7160,10 +7160,12 @@ if (
                 itemBarcode,
                 {
                   format: useEan13 ? "EAN13" : "CODE128",
-                  width: useEan13 ? 2.4 : 2.2,
-                  height: 64,
+                  // Mantém os códigos internos em Code 128, com módulos
+                  // mais finos e barras mais altas para facilitar a leitura.
+                  width: useEan13 ? 2.4 : 1.5,
+                  height: 72,
                   displayValue: false,
-                  margin: 10,
+                  margin: 8,
                   lineColor: "#000000",
                   background: "#ffffff"
                 }
@@ -7368,7 +7370,7 @@ if (
 
               .label-barcode svg {
                 width:
-                  46mm !important;
+                  auto !important;
 
                 max-width:
                   46mm !important;
@@ -7647,10 +7649,7 @@ if (
 
               .label-barcode svg {
                 width:
-                  calc(
-                    ${dimensions.width}mm
-                    - 6mm
-                  );
+                  auto;
 
                 max-width:
                   100%;
