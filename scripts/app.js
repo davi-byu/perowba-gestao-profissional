@@ -3938,6 +3938,44 @@ if (
     });
   }
 
+  function cartLine(item) {
+
+    const itemSize =
+      String(
+        item.size || ""
+      ).trim();
+
+    const sizeMarkup =
+      itemSize
+        ? `<small><strong>${item.variationType === "Cor" ? "Cor" : "Tam."} ${escapeHTML(itemSize)}</strong></small>`
+        : "";
+
+    return `<div class="cart-line">
+      <div>
+        <strong>${escapeHTML(item.name)}</strong>
+        ${sizeMarkup}
+        <small>${money(item.price)} cada</small>
+      </div>
+
+      <div class="cart-qty">
+        <button
+          type="button"
+          data-cart-dec="${item.productId}"
+          data-cart-size="${escapeHTML(itemSize)}">−</button>
+
+        <span>${item.qty}</span>
+
+        <button
+          type="button"
+          data-cart-inc="${item.productId}"
+          data-cart-size="${escapeHTML(itemSize)}">+</button>
+      </div>
+
+      <strong>${money(item.price * item.qty)}</strong>
+    </div>`;
+  }
+
+
   function bindCartActions() {
 
     $$("[data-cart-inc]").forEach(
