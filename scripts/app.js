@@ -1849,117 +1849,35 @@
 
     const findScannedProduct =
       code => {
+        const normalizedCode = normalizeBarcodeLookup(code);
+        if (!normalizedCode) return null;
 
-        const normalizedCode =
-          String(code || "")
-            .trim()
-            .toLowerCase();
-
-
-        if (!normalizedCode) {
-          return null;
-        }
-
-
-        // Primeiro procura pelo código principal do produto.
-        const directProduct =
-          activeProducts.find(
-            item =>
-              String(
-                item.barcode || ""
-              )
-                .trim()
-                .toLowerCase() ===
-                normalizedCode
+        // Prioriza a variação: uma etiqueta de tamanho nunca deve cair no produto-pai.
+        for (const product of activeProducts) {
+          const sizes = Array.isArray(product.sizes) ? product.sizes : [];
+          const matchedSize = sizes.find(sizeItem =>
+            normalizeBarcodeLookup(sizeItem.barcode) === normalizedCode ||
+            normalizeBarcodeLookup(sizeItem.legacyBarcode) === normalizedCode
           );
-
-
-        if (directProduct) {
-          return {
-            ...directProduct,
-            scannedSize: ""
-          };
-        }
-
-
-        // Depois procura pelo código de barras específico
-        // de cada tamanho do produto.
-        for (
-          const item
-          of activeProducts
-        ) {
-
-          const sizes =
-            Array.isArray(
-              item.sizes
-            )
-              ? item.sizes
-              : [];
-
-
-          const matchedSize =
-            sizes.find(
-              sizeItem => {
-                // Compatibilidade com produtos antigos: reconstrói o
-                // código da variação quando ele não estiver salvo.
-                const savedBarcode = String(
-                  sizeItem.barcode || ""
-                ).trim().toLowerCase();
-
-                const generatedBarcode = String(
-                  generateProductSizeBarcode(item.barcode, sizeItem.size) || ""
-                ).trim().toLowerCase();
-
-                return savedBarcode === normalizedCode ||
-                  generatedBarcode === normalizedCode;
-              }
-            );
-
-
           if (matchedSize) {
-
             return {
-              ...item,
-
-              scannedSize:
-                String(
-                  matchedSize.size || ""
-                ),
-
-              scannedSizeStock:
-                Number(
-                  matchedSize.stock || 0
-                ),
-
-              scannedBarcode:
-                String(
-                  matchedSize.barcode || ""
-                )
+              ...product,
+              scannedSize: String(matchedSize.size || ""),
+              scannedSizeStock: Number(matchedSize.stock || 0),
+              scannedBarcode: String(matchedSize.barcode || matchedSize.legacyBarcode || "")
             };
           }
         }
 
+        const directProduct = activeProducts.find(item =>
+          normalizeBarcodeLookup(item.barcode) === normalizedCode
+        );
+        if (directProduct) return { ...directProduct, scannedSize: "" };
 
-        // Mantém também a pesquisa pelo SKU.
-        const skuProduct =
-          activeProducts.find(
-            item =>
-              String(
-                item.sku || ""
-              )
-                .trim()
-                .toLowerCase() ===
-                normalizedCode
-          );
-
-
-        if (skuProduct) {
-          return {
-            ...skuProduct,
-            scannedSize: ""
-          };
-        }
-
+        const skuProduct = activeProducts.find(item =>
+          normalizeBarcodeLookup(item.sku) === normalizedCode
+        );
+        if (skuProduct) return { ...skuProduct, scannedSize: "" };
 
         return null;
       };
@@ -2617,36 +2535,20 @@
 
         const filtered =
           activeProducts.filter(
-            product => {
-              const matchesProductFields = [
+            product =>
+              [
                 product.name,
                 product.sku,
-                product.barcode
+                product.barcode,
+                ...(Array.isArray(product.sizes)
+                  ? product.sizes.flatMap(size => [size.size, size.barcode, size.legacyBarcode])
+                  : [])
               ].some(
                 value =>
                   String(value || "")
                     .toLowerCase()
                     .includes(term)
-              );
-
-              // Também permite pesquisar pelo tamanho (ex.: 39/40)
-              // e pelo código de barras específico de cada tamanho.
-              const matchesSize = Array.isArray(product.sizes) &&
-                product.sizes.some(sizeItem =>
-                  [
-                    sizeItem.size,
-                    sizeItem.barcode,
-                    generateProductSizeBarcode(product.barcode, sizeItem.size)
-                  ].some(value =>
-                    String(value || "")
-                      .trim()
-                      .toLowerCase()
-                      .includes(term)
-                  )
-                );
-
-              return matchesProductFields || matchesSize;
-            }
+              )
           );
 
 
@@ -3179,7 +3081,22 @@ if (
             scanner;
 
 
-          const scanConfig = { fps: 10, disableFlip: false };
+          const supportedFormats = window.Html5QrcodeSupportedFormats;
+          const scanConfig = {
+            fps: 15,
+            disableFlip: false,
+            qrbox: (viewWidth, viewHeight) => ({
+              width: Math.min(Math.floor(viewWidth * 0.92), 520),
+              height: Math.min(Math.floor(viewHeight * 0.62), 240)
+            }),
+            ...(supportedFormats ? {
+              formatsToSupport: [
+                supportedFormats.EAN_13, supportedFormats.EAN_8,
+                supportedFormats.UPC_A, supportedFormats.UPC_E,
+                supportedFormats.CODE_128, supportedFormats.CODE_39
+              ].filter(format => format !== undefined)
+            } : {})
+          };
           const onDecoded = decodedText => handleCameraBarcode(decodedText);
           const onScanError = () => {
             // Erros normais de leitura de cada quadro são ignorados.
@@ -3835,6 +3752,19 @@ if (
                 product.sizes.length > 0
               );
 
+
+            const typedSearch = normalizeBarcodeLookup(pdvSearch?.value || "");
+            const typedSize = (product.sizes || []).find(item =>
+              normalizeBarcodeLookup(item.size) === typedSearch
+            );
+            if (typedSize) {
+              addScannedProduct({
+                ...product,
+                scannedSize: String(typedSize.size || ""),
+                scannedBarcode: String(typedSize.barcode || typedSize.legacyBarcode || "")
+              });
+              return;
+            }
 
             if (hasSizes) {
 
@@ -5153,6 +5083,46 @@ if (
     return `${base}-${productSize}`;
   }
 
+
+  // Código interno EAN-13 exclusivo por tamanho/variação.
+  function ean13CheckDigit(firstTwelveDigits) {
+    const digits = String(firstTwelveDigits || "").replace(/\D/g, "").padStart(12, "0").slice(-12);
+    const sum = digits.split("").reduce((total, digit, index) =>
+      total + Number(digit) * (index % 2 === 0 ? 1 : 3), 0);
+    return String((10 - (sum % 10)) % 10);
+  }
+
+  function isValidInternalEan13(value) {
+    const code = String(value || "").trim();
+    return /^2\d{12}$/.test(code) &&
+      ean13CheckDigit(code.slice(0, 12)) === code.slice(12);
+  }
+
+  function generateUniqueVariationEan13(productId = "", sizeName = "") {
+    const used = new Set();
+    (state.products || []).forEach(product => {
+      if (product.barcode) used.add(String(product.barcode).trim());
+      (Array.isArray(product.sizes) ? product.sizes : []).forEach(size => {
+        if (String(product.id) === String(productId) &&
+            String(size.size || "").trim().toLowerCase() === String(sizeName || "").trim().toLowerCase()) return;
+        [size.barcode, size.legacyBarcode].forEach(code => {
+          if (code) used.add(String(code).trim());
+        });
+      });
+    });
+    for (let attempt = 0; attempt < 500; attempt += 1) {
+      const randomPart = String(Math.floor(Math.random() * 100000000000)).padStart(11, "0");
+      const firstTwelve = `2${randomPart}`;
+      const code = firstTwelve + ean13CheckDigit(firstTwelve);
+      if (!used.has(code)) return code;
+    }
+    throw new Error("Não foi possível gerar um código interno exclusivo para esta numeração.");
+  }
+
+  function normalizeBarcodeLookup(value) {
+    return String(value || "").trim().toUpperCase().replace(/\s+/g, "");
+  }
+
   function bindProductBarcodeControls() {
 
     const manualMode =
@@ -5803,14 +5773,29 @@ if (
         productBarcode;
     }
 
+    const previousProduct =
+      state.products.find(product => String(product.id) === String(targetId)) || null;
+
     const sizes =
       useSizes
         ? [...document.querySelectorAll(".product-size-row")].map(row => {
             const size = String(row.querySelector(".product-size-name")?.value || "").trim();
+            const previousSize = (previousProduct?.sizes || []).find(item =>
+              String(item.size || "").trim().toLowerCase() === size.toLowerCase()
+            );
+            const oldBarcode = String(previousSize?.barcode || "").trim();
+            const barcode = isValidInternalEan13(oldBarcode)
+              ? oldBarcode
+              : generateUniqueVariationEan13(targetId, size);
             return {
               size,
               stock: Number(row.querySelector(".product-size-stock")?.value || 0),
-              barcode: generateProductSizeBarcode(productBarcode, size)
+              barcode,
+              ...(oldBarcode && oldBarcode !== barcode
+                ? { legacyBarcode: oldBarcode }
+                : previousSize?.legacyBarcode
+                  ? { legacyBarcode: previousSize.legacyBarcode }
+                  : {})
             };
           }).filter(item => item.size)
         : [];
@@ -5834,7 +5819,12 @@ if (
             variationSize,
             internalCode,
             stock: Number(row.querySelector(".product-variant-stock")?.value || 0),
-            barcode: typedBarcode || generateProductSizeBarcode(productBarcode, internalCode.slice(-8))
+            barcode: isValidInternalEan13(typedBarcode)
+              ? typedBarcode
+              : generateUniqueVariationEan13(targetId, internalCode),
+            ...(typedBarcode && !isValidInternalEan13(typedBarcode)
+              ? { legacyBarcode: typedBarcode }
+              : {})
           };
         }).filter(item => item.variationName)
       : [];
@@ -7129,24 +7119,18 @@ if (
                 );
 
 
+              const useEan13 = isValidInternalEan13(itemBarcode);
               window.JsBarcode(
                 barcodeSVG,
                 itemBarcode,
                 {
-                  format:
-                    "CODE128",
-
-                  width:
-                    2,
-
-                  height:
-                    55,
-
-                  displayValue:
-                    false,
-
-                  margin:
-                    0
+                  format: useEan13 ? "EAN13" : "CODE128",
+                  width: useEan13 ? 2.4 : 2.2,
+                  height: 64,
+                  displayValue: false,
+                  margin: 10,
+                  lineColor: "#000000",
+                  background: "#ffffff"
                 }
               );
 
