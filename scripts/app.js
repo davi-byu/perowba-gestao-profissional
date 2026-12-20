@@ -3804,11 +3804,55 @@ if (
               );
             });
             if (typedSize) {
-              addScannedProduct({
-                ...product,
-                scannedSize: String(typedSize.size || ""),
-                scannedBarcode: String(typedSize.barcode || typedSize.legacyBarcode || "")
-              });
+              // A função addScannedProduct pertence ao escopo de renderPDV().
+              // Aqui adicionamos a variação diretamente, sem chamar uma função local inacessível.
+              const selectedSize = String(typedSize.size || "").trim();
+              const availableStock = Number(typedSize.stock || 0);
+              const existing = state.cart.find(item =>
+                String(item.productId) === String(product.id) &&
+                String(item.size || "") === selectedSize
+              );
+              const currentQty = Number(existing?.qty || 0);
+
+              if (
+                !state.settings.allowNegativeStock &&
+                availableStock <= 0
+              ) {
+                toast(`Tamanho ${selectedSize} sem estoque.`);
+                return;
+              }
+
+              if (
+                !state.settings.allowNegativeStock &&
+                currentQty >= availableStock
+              ) {
+                toast(`Estoque máximo do tamanho ${selectedSize} atingido.`);
+                return;
+              }
+
+              if (existing) {
+                existing.qty = currentQty + 1;
+              } else {
+                state.cart.push({
+                  productId: product.id,
+                  name: product.name,
+                  price: Number(product.price || 0),
+                  cost: Number(product.cost || 0),
+                  qty: 1,
+                  size: selectedSize,
+                  variationType: product.variationType || "Tamanho",
+                  barcode: String(
+                    typedSize.barcode ||
+                    typedSize.legacyBarcode ||
+                    generateProductSizeBarcode(product.barcode, typedSize.size) ||
+                    ""
+                  )
+                });
+              }
+
+              if (currentPdvSearch) currentPdvSearch.value = "";
+              saveState();
+              renderPDV();
               return;
             }
 
