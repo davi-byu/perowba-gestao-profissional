@@ -3787,7 +3787,10 @@ if (
               );
 
 
-            const typedSearch = normalizeBarcodeLookup(pdvSearch?.value || "");
+            // bindProductTiles() fica fora do escopo de renderPDV().
+            // Buscar o campo pelo DOM evita ReferenceError: pdvSearch is not defined.
+            const currentPdvSearch = document.getElementById("pdv-search");
+            const typedSearch = normalizeBarcodeLookup(currentPdvSearch?.value || "");
             const typedSize = (product.sizes || []).find(item => {
               const oldGeneratedBarcode = generateProductSizeBarcode(
                 product.barcode,
