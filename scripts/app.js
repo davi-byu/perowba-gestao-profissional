@@ -1856,18 +1856,13 @@
         for (const product of activeProducts) {
           const sizes = Array.isArray(product.sizes) ? product.sizes : [];
           const matchedSize = sizes.find(sizeItem => {
-            // Compatibilidade: etiquetas antigas usam o código-base do produto
-            // acrescido da numeração (ex.: PWB123...-39/40). Versões recentes
-            // podem ter um EAN-13 próprio salvo em sizeItem.barcode.
-            const legacyGeneratedBarcode = generateProductSizeBarcode(
-              product.barcode,
-              sizeItem.size
-            );
-            return (
-              normalizeBarcodeLookup(sizeItem.barcode) === normalizedCode ||
-              normalizeBarcodeLookup(sizeItem.legacyBarcode) === normalizedCode ||
-              normalizeBarcodeLookup(legacyGeneratedBarcode) === normalizedCode
-            );
+            const sequentialBarcode = getProductSizeBarcode(product, sizeItem);
+            return [
+              sequentialBarcode,
+              ...getLegacyVariationBarcodes(sizeItem),
+              // Etiquetas antigas que usavam o nome do tamanho no sufixo.
+              `${String(product.barcode || "").replace(/-\\d{1,3}$/, "")}-${String(sizeItem.size || "").trim()}`
+            ].some(value => normalizeBarcodeLookup(value) === normalizedCode);
           });
           if (matchedSize) {
             return {
@@ -2553,9 +2548,9 @@
                 ...(Array.isArray(product.sizes)
                   ? product.sizes.flatMap(size => [
                       size.size,
-                      size.barcode,
-                      size.legacyBarcode,
-                      generateProductSizeBarcode(product.barcode, size.size)
+                      ...getLegacyVariationBarcodes(size),
+                      getProductSizeBarcode(product, size),
+                      `${String(product.barcode || "").replace(/-\\d{1,3}$/, "")}-${String(size.size || "").trim()}`
                     ])
                   : [])
               ].some(
@@ -3915,11 +3910,11 @@ if (
         const typedSearch = normalizeBarcodeLookup(searchField?.value || "");
         const typedBarcodeVariation = typedSearch
           ? variations.find(variation => {
-              const generatedLegacy = generateProductSizeBarcode(product.barcode, variation.size);
+              const generatedSequential = getProductSizeBarcode(product, variation);
               return [
-                variation.barcode,
-                variation.legacyBarcode,
-                generatedLegacy
+                generatedSequential,
+                ...getLegacyVariationBarcodes(variation),
+                `${String(product.barcode || "").replace(/-\\d{1,3}$/, "")}-${String(variation.size || "").trim()}`
               ].some(value =>
                 normalizeBarcodeLookup(value) === typedSearch
               );
@@ -5099,71 +5094,35 @@ if (
   }
 
 
-  function generateProductSizeBarcode(
-    productBarcode,
-    size
-  ) {
+  // Código da variação: código principal do produto + sequência estável
+  // conforme a posição do tamanho no cadastro (01, 02, 03...).
+  // A impressão usa Code 128 para aceitar letras, números e hífen.
+  function generateProductSizeBarcode(productBarcode, size, index = 0) {
+    const rawBase = String(productBarcode || "").trim();
+    const productSize = String(size || "").trim();
+    if (!rawBase || !productSize) return "";
 
-    const rawBase =
-      String(
-        productBarcode || ""
-      ).trim();
-
-    const productSize =
-      String(
-        size || ""
-      ).trim();
-
-    if (
-      !rawBase ||
-      !productSize
-    ) {
-      return "";
-    }
-
-    const base =
-      rawBase.replace(
-        /-\d{1,3}$/,
-        ""
-      );
-
-    return `${base}-${productSize}`;
+    const base = rawBase.replace(/-\\d{1,3}$/, "");
+    const sequence = String(Math.max(0, Number(index) || 0) + 1).padStart(2, "0");
+    return `${base}-${sequence}`;
   }
 
-
-  // Código interno EAN-13 exclusivo por tamanho/variação.
-  function ean13CheckDigit(firstTwelveDigits) {
-    const digits = String(firstTwelveDigits || "").replace(/\D/g, "").padStart(12, "0").slice(-12);
-    const sum = digits.split("").reduce((total, digit, index) =>
-      total + Number(digit) * (index % 2 === 0 ? 1 : 3), 0);
-    return String((10 - (sum % 10)) % 10);
+  function getProductSizeBarcode(product, sizeItem) {
+    const sizes = Array.isArray(product?.sizes) ? product.sizes : [];
+    const targetSize = String(sizeItem?.size || "").trim().toLowerCase();
+    const index = sizes.findIndex(item =>
+      String(item?.size || "").trim().toLowerCase() === targetSize
+    );
+    return generateProductSizeBarcode(product?.barcode, sizeItem?.size, Math.max(0, index));
   }
 
-  function isValidInternalEan13(value) {
-    const code = String(value || "").trim();
-    return /^2\d{12}$/.test(code) &&
-      ean13CheckDigit(code.slice(0, 12)) === code.slice(12);
-  }
-
-  function generateUniqueVariationEan13(productId = "", sizeName = "") {
-    const used = new Set();
-    (state.products || []).forEach(product => {
-      if (product.barcode) used.add(String(product.barcode).trim());
-      (Array.isArray(product.sizes) ? product.sizes : []).forEach(size => {
-        if (String(product.id) === String(productId) &&
-            String(size.size || "").trim().toLowerCase() === String(sizeName || "").trim().toLowerCase()) return;
-        [size.barcode, size.legacyBarcode].forEach(code => {
-          if (code) used.add(String(code).trim());
-        });
-      });
-    });
-    for (let attempt = 0; attempt < 500; attempt += 1) {
-      const randomPart = String(Math.floor(Math.random() * 100000000000)).padStart(11, "0");
-      const firstTwelve = `2${randomPart}`;
-      const code = firstTwelve + ean13CheckDigit(firstTwelve);
-      if (!used.has(code)) return code;
-    }
-    throw new Error("Não foi possível gerar um código interno exclusivo para esta numeração.");
+  // Compatibilidade com etiquetas antigas (EAN-13 ou código legado).
+  function getLegacyVariationBarcodes(sizeItem) {
+    return [
+      sizeItem?.barcode,
+      sizeItem?.legacyBarcode,
+      ...(Array.isArray(sizeItem?.legacyBarcodes) ? sizeItem.legacyBarcodes : [])
+    ].filter(Boolean).map(value => String(value).trim());
   }
 
   function normalizeBarcodeLookup(value) {
@@ -5831,24 +5790,24 @@ if (
 
     const sizes =
       useSizes
-        ? [...document.querySelectorAll(".product-size-row")].map(row => {
+        ? [...document.querySelectorAll(".product-size-row")].map((row, index) => {
             const size = String(row.querySelector(".product-size-name")?.value || "").trim();
             const previousSize = (previousProduct?.sizes || []).find(item =>
               String(item.size || "").trim().toLowerCase() === size.toLowerCase()
             );
             const oldBarcode = String(previousSize?.barcode || "").trim();
-            const barcode = isValidInternalEan13(oldBarcode)
-              ? oldBarcode
-              : generateUniqueVariationEan13(targetId, size);
+            const barcode = generateProductSizeBarcode(productBarcode, size, index);
+            const legacyBarcodes = [
+              ...getLegacyVariationBarcodes(previousSize || {}),
+              ...(oldBarcode && oldBarcode !== barcode ? [oldBarcode] : [])
+            ].filter((value, position, values) => values.indexOf(value) === position && value !== barcode);
             return {
               size,
               stock: Number(row.querySelector(".product-size-stock")?.value || 0),
               barcode,
-              ...(oldBarcode && oldBarcode !== barcode
-                ? { legacyBarcode: oldBarcode }
-                : previousSize?.legacyBarcode
-                  ? { legacyBarcode: previousSize.legacyBarcode }
-                  : {})
+              ...(legacyBarcodes.length
+                ? { legacyBarcode: legacyBarcodes[0], legacyBarcodes }
+                : {})
             };
           }).filter(item => item.size)
         : [];
@@ -5861,22 +5820,28 @@ if (
       $("#product-barcode").value = productBarcode;
     }
     const variants = useVariants
-      ? [...document.querySelectorAll(".product-variant-row")].map(row => {
+      ? [...document.querySelectorAll(".product-variant-row")].map((row, index) => {
           const label = String(row.querySelector(".product-variant-name")?.value || "").trim();
           const variationSize = String(row.querySelector(".product-variant-size")?.value || "").trim();
           const internalCode = String(row.querySelector(".product-variant-internal")?.value || makeInternalVariationCode()).trim();
           const typedBarcode = String(row.querySelector(".product-variant-barcode")?.value || "").trim();
+          const previousVariation = (previousProduct?.sizes || []).find(item =>
+            String(item.internalCode || "").trim() === internalCode
+          );
+          const barcode = generateProductSizeBarcode(productBarcode, internalCode, index);
+          const legacyBarcodes = [
+            ...getLegacyVariationBarcodes(previousVariation || {}),
+            ...(typedBarcode && typedBarcode !== barcode ? [typedBarcode] : [])
+          ].filter((value, position, values) => values.indexOf(value) === position && value !== barcode);
           return {
             size: variationSize ? `${label} - ${variationSize}` : label,
             variationName: label,
             variationSize,
             internalCode,
             stock: Number(row.querySelector(".product-variant-stock")?.value || 0),
-            barcode: isValidInternalEan13(typedBarcode)
-              ? typedBarcode
-              : generateUniqueVariationEan13(targetId, internalCode),
-            ...(typedBarcode && !isValidInternalEan13(typedBarcode)
-              ? { legacyBarcode: typedBarcode }
+            barcode,
+            ...(legacyBarcodes.length
+              ? { legacyBarcode: legacyBarcodes[0], legacyBarcodes }
               : {})
           };
         }).filter(item => item.variationName)
@@ -6869,11 +6834,7 @@ if (
 
 
                   const itemBarcode =
-                    sizeData?.barcode ||
-                    generateProductSizeBarcode(
-                      product.barcode,
-                      productSize
-                    );
+                    getProductSizeBarcode(product, sizeData || { size: productSize });
 
 
                   return {
