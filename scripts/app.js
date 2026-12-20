@@ -3694,372 +3694,248 @@ if (
     $("#finish-sale").addEventListener("click", finishSale);
   }
 
+  // Estoque da variação: aceita também nomes usados em registros legados.
+  function getPdvVariationStock(variation) {
+    const rawStock =
+      variation?.stock ??
+      variation?.quantity ??
+      variation?.qty ??
+      variation?.estoque ??
+      variation?.availableStock ??
+      0;
+    const stock = Number(rawStock);
+    return Number.isFinite(stock) ? stock : 0;
+  }
+
+  function getPdvProductVariations(product) {
+    return Array.isArray(product?.sizes) ? product.sizes : [];
+  }
+
   function productTiles(products) {
     if (!products.length) return `<div class="empty-state">Nenhum produto encontrado.</div>`;
-    return products.map(p => {
-      // Produtos com grade de tamanhos/cores podem ter estoque no nível
-      // da variação e estoque principal zerado. Não bloquear a seleção
-      // enquanto existir ao menos uma variação disponível.
-      const hasAvailableVariation = Array.isArray(p.sizes) && p.sizes.some(item =>
-        state.settings.allowNegativeStock || Number(item.stock || 0) > 0
+    return products.map(product => {
+      const variations = getPdvProductVariations(product);
+      const hasVariations = Boolean(product.useSizes) || variations.length > 0;
+      const variationStock = variations.reduce(
+        (sum, item) => sum + getPdvVariationStock(item),
+        0
+      );
+      const hasAvailableVariation = variations.some(item =>
+        state.settings.allowNegativeStock || getPdvVariationStock(item) > 0
       );
       const hasAvailableProductStock =
-        state.settings.allowNegativeStock || Number(p.stock || 0) > 0;
-      const disabled = !hasAvailableProductStock && !hasAvailableVariation;
-      const stockLabel = Array.isArray(p.sizes) && p.sizes.length
-        ? `Estoque nas variações: ${p.sizes.reduce((sum, item) => sum + Number(item.stock || 0), 0)}`
-        : `Estoque: ${Number(p.stock || 0)}`;
-      return `<button class="product-tile" type="button" data-add-product="${p.id}" ${disabled ? "disabled" : ""}>
-        <strong>${escapeHTML(p.name)}</strong>
-        <span>${escapeHTML(p.sku || "—")} • ${stockLabel}</span>
-        <span>${money(p.price)}</span>
+        state.settings.allowNegativeStock || Number(product.stock || 0) > 0;
+      // Produtos com variações permanecem clicáveis para que o operador
+      // possa consultar a grade; opções sem estoque aparecem desabilitadas
+      // dentro do seletor, em vez de bloquear o produto inteiro.
+      const disabled = hasVariations
+        ? false
+        : !hasAvailableProductStock;
+      const stockLabel = hasVariations
+        ? `Estoque nas variações: ${variationStock}`
+        : `Estoque: ${Number(product.stock || 0)}`;
+
+      return `<button class="product-tile" type="button" data-add-product="${escapeHTML(String(product.id))}" ${disabled ? "disabled" : ""}>
+        <strong>${escapeHTML(product.name)}</strong>
+        <span>${escapeHTML(product.sku || "—")} • ${stockLabel}</span>
+        <span>${money(product.price)}</span>
       </button>`;
     }).join("");
   }
 
-  function cartLine(item) {
+  function addPdvVariationToCart(product, variation) {
+    const selectedSize = String(variation?.size || "").trim();
+    if (!selectedSize) {
+      toast("Esta variação não possui identificação de tamanho.");
+      return false;
+    }
 
-    const itemSize =
-      String(
-        item.size || ""
-      ).trim();
+    const availableStock = getPdvVariationStock(variation);
+    const existing = state.cart.find(item =>
+      String(item.productId) === String(product.id) &&
+      String(item.size || "").trim() === selectedSize
+    );
+    const currentQty = Number(existing?.qty || 0);
 
-    const sizeMarkup =
-      itemSize
-        ? `<small><strong>${item.variationType === "Cor" ? "Cor" : "Tam."} ${escapeHTML(itemSize)}</strong></small>`
-        : "";
+    if (!state.settings.allowNegativeStock && availableStock <= 0) {
+      toast(`Tamanho/variação ${selectedSize} sem estoque.`);
+      return false;
+    }
 
-    return `<div class="cart-line">
-      <div>
-        <strong>${escapeHTML(item.name)}</strong>
-        ${sizeMarkup}
-        <small>${money(item.price)} cada</small>
-      </div>
+    if (!state.settings.allowNegativeStock && currentQty >= availableStock) {
+      toast(`Estoque máximo da variação ${selectedSize} atingido.`);
+      return false;
+    }
 
-      <div class="cart-qty">
-        <button
-          type="button"
-          data-cart-dec="${item.productId}"
-          data-cart-size="${escapeHTML(itemSize)}">−</button>
+    if (existing) {
+      existing.qty = currentQty + 1;
+    } else {
+      state.cart.push({
+        productId: product.id,
+        name: product.name,
+        price: Number(product.price || 0),
+        cost: Number(product.cost || 0),
+        qty: 1,
+        size: selectedSize,
+        variationType: product.variationType || "Tamanho",
+        barcode: String(variation.barcode || variation.legacyBarcode || "")
+      });
+    }
 
-        <span>${item.qty}</span>
+    saveState();
+    renderPDV();
+    return true;
+  }
 
-        <button
-          type="button"
-          data-cart-inc="${item.productId}"
-          data-cart-size="${escapeHTML(itemSize)}">+</button>
-      </div>
+  function openPdvVariationModal(product) {
+    const variations = getPdvProductVariations(product);
+    const allowNegativeStock = Boolean(state.settings.allowNegativeStock);
+    const variationLabel = product.variationType === "Cor" ? "variação" : "tamanho";
 
-      <strong>${money(item.price * item.qty)}</strong>
-    </div>`;
+    const oldModal = document.getElementById("pdv-variation-modal");
+    oldModal?.remove();
+
+    const modal = document.createElement("div");
+    modal.id = "pdv-variation-modal";
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-label", `Selecionar ${variationLabel} de ${product.name}`);
+    modal.style.cssText = [
+      "position:fixed", "inset:0", "z-index:10000", "display:flex",
+      "align-items:center", "justify-content:center", "padding:18px",
+      "background:rgba(2,8,23,.72)"
+    ].join(";");
+
+    const rows = variations.map((variation, index) => {
+      const stock = getPdvVariationStock(variation);
+      const disabled = !allowNegativeStock && stock <= 0;
+      return `<button type="button" data-pdv-variation-index="${index}" ${disabled ? "disabled" : ""}
+        style="display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:13px 15px;border:1px solid ${disabled ? "#cbd5e1" : "#38bdf8"};border-radius:10px;background:${disabled ? "#e2e8f0" : "#eff6ff"};color:#0f172a;text-align:left;cursor:${disabled ? "not-allowed" : "pointer"};opacity:${disabled ? ".65" : "1"}">
+        <strong>${escapeHTML(String(variation.size || "Sem identificação"))}</strong>
+        <span>${stock} em estoque${disabled ? " • indisponível" : ""}</span>
+      </button>`;
+    }).join("");
+
+    modal.innerHTML = `
+      <section style="width:min(100%,430px);max-height:85vh;overflow:auto;background:#fff;border-radius:16px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.35);color:#0f172a">
+        <header style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:8px">
+          <div>
+            <h2 style="margin:0 0 5px;font-size:1.15rem">Selecionar ${variationLabel}</h2>
+            <p style="margin:0;color:#475569;font-size:.9rem">${escapeHTML(product.name)}</p>
+          </div>
+          <button type="button" data-pdv-variation-close aria-label="Fechar" style="border:0;background:#e2e8f0;border-radius:8px;padding:8px 11px;cursor:pointer">✕</button>
+        </header>
+        <p style="margin:12px 0;color:#475569;font-size:.88rem">Escolha uma opção disponível para adicionar ao carrinho.</p>
+        <div style="display:grid;gap:9px">${rows || `<p>Este produto está marcado como variável, mas não possui tamanhos cadastrados.</p>`}</div>
+        <footer style="display:flex;justify-content:flex-end;margin-top:16px">
+          <button type="button" data-pdv-variation-close style="padding:10px 16px;border:0;border-radius:9px;background:#e2e8f0;color:#0f172a;cursor:pointer">Cancelar</button>
+        </footer>
+      </section>`;
+
+    document.body.appendChild(modal);
+
+    const close = () => modal.remove();
+    modal.querySelectorAll("[data-pdv-variation-close]").forEach(button =>
+      button.addEventListener("click", close)
+    );
+    modal.addEventListener("click", event => {
+      if (event.target === modal) close();
+    });
+    modal.querySelectorAll("[data-pdv-variation-index]").forEach(button => {
+      button.addEventListener("click", () => {
+        const index = Number(button.dataset.pdvVariationIndex);
+        const variation = variations[index];
+        if (variation && addPdvVariationToCart(product, variation)) {
+          close();
+        }
+      });
+    });
   }
 
   function bindProductTiles() {
+    $$("[data-add-product]").forEach(button => {
+      button.addEventListener("click", () => {
+        const product = state.products.find(item =>
+          String(item.id) === String(button.dataset.addProduct)
+        );
 
-    $$("[data-add-product]").forEach(
-      btn =>
-        btn.addEventListener(
-          "click",
-          () => {
+        if (!product) {
+          toast("Não foi possível localizar este produto. Atualize a lista e tente novamente.");
+          return;
+        }
 
-            const product =
-              state.products.find(
-                p =>
-                  String(p.id) ===
-                  String(btn.dataset.addProduct)
-              ) ||
-              activeProducts.find(
-                p =>
-                  String(p.id) ===
-                  String(btn.dataset.addProduct)
+        const variations = getPdvProductVariations(product);
+        const hasVariations = Boolean(product.useSizes) || variations.length > 0;
+
+        // Só seleciona uma variação automaticamente quando o texto digitado
+        // corresponde a um código de barras da variação, nunca apenas ao tamanho.
+        const searchField = document.getElementById("pdv-search");
+        const typedSearch = normalizeBarcodeLookup(searchField?.value || "");
+        const typedBarcodeVariation = typedSearch
+          ? variations.find(variation => {
+              const generatedLegacy = generateProductSizeBarcode(product.barcode, variation.size);
+              return [
+                variation.barcode,
+                variation.legacyBarcode,
+                generatedLegacy
+              ].some(value =>
+                normalizeBarcodeLookup(value) === typedSearch
               );
+            })
+          : null;
 
-            if (!product) {
-              return;
-            }
-
-
-            const hasSizes =
-              Boolean(product.useSizes) ||
-              (
-                Array.isArray(product.sizes) &&
-                product.sizes.length > 0
-              );
-
-
-            // bindProductTiles() fica fora do escopo de renderPDV().
-            // Buscar o campo pelo DOM evita ReferenceError: pdvSearch is not defined.
-            const currentPdvSearch = document.getElementById("pdv-search");
-            const typedSearch = normalizeBarcodeLookup(currentPdvSearch?.value || "");
-            const typedSize = (product.sizes || []).find(item => {
-              const oldGeneratedBarcode = generateProductSizeBarcode(
-                product.barcode,
-                item.size
-              );
-              return (
-                normalizeBarcodeLookup(item.size) === typedSearch ||
-                normalizeBarcodeLookup(item.barcode) === typedSearch ||
-                normalizeBarcodeLookup(item.legacyBarcode) === typedSearch ||
-                normalizeBarcodeLookup(oldGeneratedBarcode) === typedSearch
-              );
-            });
-            if (typedSize) {
-              // A função addScannedProduct pertence ao escopo de renderPDV().
-              // Aqui adicionamos a variação diretamente, sem chamar uma função local inacessível.
-              const selectedSize = String(typedSize.size || "").trim();
-              const availableStock = Number(typedSize.stock || 0);
-              const existing = state.cart.find(item =>
-                String(item.productId) === String(product.id) &&
-                String(item.size || "") === selectedSize
-              );
-              const currentQty = Number(existing?.qty || 0);
-
-              if (
-                !state.settings.allowNegativeStock &&
-                availableStock <= 0
-              ) {
-                toast(`Tamanho ${selectedSize} sem estoque.`);
-                return;
-              }
-
-              if (
-                !state.settings.allowNegativeStock &&
-                currentQty >= availableStock
-              ) {
-                toast(`Estoque máximo do tamanho ${selectedSize} atingido.`);
-                return;
-              }
-
-              if (existing) {
-                existing.qty = currentQty + 1;
-              } else {
-                state.cart.push({
-                  productId: product.id,
-                  name: product.name,
-                  price: Number(product.price || 0),
-                  cost: Number(product.cost || 0),
-                  qty: 1,
-                  size: selectedSize,
-                  variationType: product.variationType || "Tamanho",
-                  barcode: String(
-                    typedSize.barcode ||
-                    typedSize.legacyBarcode ||
-                    generateProductSizeBarcode(product.barcode, typedSize.size) ||
-                    ""
-                  )
-                });
-              }
-
-              if (currentPdvSearch) currentPdvSearch.value = "";
-              saveState();
-              renderPDV();
-              return;
-            }
-
-            if (hasSizes) {
-
-              const availableSizes =
-                (
-                  Array.isArray(product.sizes)
-                    ? product.sizes
-                    : []
-                )
-                  .filter(
-                    item =>
-                      state.settings.allowNegativeStock ||
-                      Number(item.stock || 0) > 0
-                  );
-
-
-              if (!availableSizes.length) {
-                toast(
-                  "Nenhum tamanho disponível em estoque."
-                );
-                return;
-              }
-
-
-              const optionsText =
-                availableSizes
-                  .map(
-                    item =>
-                      `${item.size} (${Number(item.stock || 0)} em estoque)`
-                  )
-                  .join("\n");
-
-
-              const selectedSize =
-                String(
-                  prompt(
-                    `Escolha ${product.variationType === "Cor" ? "a cor" : "o tamanho"}:\n\n${optionsText}`,
-                    availableSizes[0]?.size || ""
-                  ) || ""
-                ).trim();
-
-
-              if (!selectedSize) {
-                return;
-              }
-
-
-              const sizeData =
-                availableSizes.find(
-                  item =>
-                    String(item.size || "") ===
-                    selectedSize
-                );
-
-
-              if (!sizeData) {
-                toast(
-                  `${product.variationType === "Cor" ? "Cor" : "Tamanho"} inválido.`
-                );
-                return;
-              }
-
-
-              const availableStock =
-                Number(
-                  sizeData.stock || 0
-                );
-
-
-              const existing =
-                state.cart.find(
-                  item =>
-                    item.productId ===
-                      product.id &&
-                    String(
-                      item.size || ""
-                    ) ===
-                      selectedSize
-                );
-
-
-              const currentQty =
-                existing?.qty || 0;
-
-
-              if (
-                !state.settings.allowNegativeStock &&
-                currentQty >= availableStock
-              ) {
-                toast(
-                  `Estoque máximo de ${product.variationType === "Cor" ? "Cor" : "Tam."} ${selectedSize} atingido.`
-                );
-                return;
-              }
-
-
-              if (existing) {
-                existing.qty += 1;
-              } else {
-                state.cart.push({
-                  productId:
-                    product.id,
-
-                  name:
-                    product.name,
-
-                  price:
-                    Number(product.price),
-
-                  cost:
-                    Number(product.cost),
-
-                  qty:
-                    1,
-
-                  size:
-                    selectedSize,
-
-                  variationType:
-                    product.variationType || "Tamanho",
-
-                  barcode:
-                    String(
-                      sizeData.barcode || ""
-                    )
-                });
-              }
-
-
-              saveState();
-              renderPDV();
-              return;
-            }
-
-
-            if (
-              Number(product.stock || 0) <= 0 &&
-              !state.settings.allowNegativeStock
-            ) {
-              return;
-            }
-
-
-            const existing =
-              state.cart.find(
-                item =>
-                  item.productId ===
-                    product.id &&
-                  !String(
-                    item.size || ""
-                  )
-              );
-
-
-            const currentQty =
-              existing?.qty || 0;
-
-
-            if (
-              !state.settings.allowNegativeStock &&
-              currentQty >=
-                Number(product.stock || 0)
-            ) {
-              toast(
-                "Quantidade máxima disponível atingida."
-              );
-              return;
-            }
-
-
-            if (existing) {
-              existing.qty += 1;
-            } else {
-              state.cart.push({
-                productId:
-                  product.id,
-
-                name:
-                  product.name,
-
-                price:
-                  Number(product.price),
-
-                cost:
-                  Number(product.cost),
-
-                qty:
-                  1,
-
-                size:
-                  "",
-
-                barcode:
-                  String(
-                    product.barcode || ""
-                  )
-              });
-            }
-
-
-            saveState();
-            renderPDV();
+        if (typedBarcodeVariation) {
+          if (addPdvVariationToCart(product, typedBarcodeVariation)) {
+            if (searchField) searchField.value = "";
           }
-        )
-    );
+          return;
+        }
+
+        if (hasVariations) {
+          if (!variations.length) {
+            toast("Este produto possui variações ativadas, mas nenhum tamanho foi cadastrado.");
+            return;
+          }
+          openPdvVariationModal(product);
+          return;
+        }
+
+        const availableStock = Number(product.stock || 0);
+        const existing = state.cart.find(item =>
+          String(item.productId) === String(product.id) &&
+          !String(item.size || "").trim()
+        );
+        const currentQty = Number(existing?.qty || 0);
+
+        if (!state.settings.allowNegativeStock && availableStock <= 0) {
+          toast("Este produto está sem estoque.");
+          return;
+        }
+
+        if (!state.settings.allowNegativeStock && currentQty >= availableStock) {
+          toast("Quantidade máxima disponível atingida.");
+          return;
+        }
+
+        if (existing) {
+          existing.qty = currentQty + 1;
+        } else {
+          state.cart.push({
+            productId: product.id,
+            name: product.name,
+            price: Number(product.price || 0),
+            cost: Number(product.cost || 0),
+            qty: 1,
+            size: "",
+            barcode: String(product.barcode || "")
+          });
+        }
+
+        if (searchField) searchField.value = "";
+        saveState();
+        renderPDV();
+      });
+    });
   }
 
   function bindCartActions() {
