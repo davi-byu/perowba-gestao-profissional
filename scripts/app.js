@@ -3694,6 +3694,47 @@ if (
     $("#finish-sale").addEventListener("click", finishSale);
   }
 
+  // Reproduz o mesmo bipe de confirmação do leitor quando o usuário
+  // adiciona um produto manualmente com o mouse.
+  let pdvManualBeepContext = null;
+  function playPdvManualBeep() {
+    try {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+
+      if (!pdvManualBeepContext) {
+        pdvManualBeepContext = new AudioContextClass();
+      }
+
+      const context = pdvManualBeepContext;
+      const play = () => {
+        const now = context.currentTime;
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+
+        oscillator.type = "square";
+        oscillator.frequency.setValueAtTime(2350, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(0.11, now + 0.004);
+        gain.gain.setValueAtTime(0.11, now + 0.055);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+
+        oscillator.connect(gain);
+        gain.connect(context.destination);
+        oscillator.start(now);
+        oscillator.stop(now + 0.10);
+      };
+
+      if (context.state === "suspended") {
+        context.resume().then(play).catch(() => {});
+      } else {
+        play();
+      }
+    } catch (error) {
+      // Falha de áudio não deve impedir a inclusão no carrinho.
+    }
+  }
+
   // Estoque da variação: aceita também nomes usados em registros legados.
   function getPdvVariationStock(variation) {
     const rawStock =
@@ -3783,6 +3824,7 @@ if (
     }
 
     saveState();
+    playPdvManualBeep();
     renderPDV();
     return true;
   }
@@ -3933,6 +3975,7 @@ if (
 
         if (searchField) searchField.value = "";
         saveState();
+        playPdvManualBeep();
         renderPDV();
       });
     });
