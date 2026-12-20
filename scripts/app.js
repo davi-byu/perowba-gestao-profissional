@@ -5130,7 +5130,13 @@ if (
   }
 
   function normalizeBarcodeLookup(value) {
-    return String(value || "").trim().toUpperCase().replace(/\s+/g, "");
+    return String(value || "")
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, "")
+      // Alguns leitores/teclados transmitem ";" quando a etiqueta contém "/".
+      // Para a busca, os dois caracteres devem ser tratados como equivalentes.
+      .replace(/;/g, "/");
   }
 
   function bindProductBarcodeControls() {
