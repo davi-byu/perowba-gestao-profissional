@@ -5094,6 +5094,27 @@ if (
   }
 
 
+  // Valida EAN-13 pelo dígito verificador.
+  // Códigos alfanuméricos/sequenciais continuam sendo impressos em Code 128.
+  function isValidInternalEan13(value) {
+    const code = String(value || "").trim();
+
+    if (!/^\\d{13}$/.test(code)) {
+      return false;
+    }
+
+    const total = code
+      .slice(0, 12)
+      .split("")
+      .reduce((sum, digit, index) => {
+        return sum + Number(digit) * (index % 2 === 0 ? 1 : 3);
+      }, 0);
+
+    const checkDigit = (10 - (total % 10)) % 10;
+    return checkDigit === Number(code[12]);
+  }
+
+
   // Código da variação: código principal do produto + sequência estável
   // conforme a posição do tamanho no cadastro (01, 02, 03...).
   // A impressão usa Code 128 para aceitar letras, números e hífen.
