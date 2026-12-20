@@ -2551,7 +2551,12 @@
                 product.sku,
                 product.barcode,
                 ...(Array.isArray(product.sizes)
-                  ? product.sizes.flatMap(size => [size.size, size.barcode, size.legacyBarcode])
+                  ? product.sizes.flatMap(size => [
+                      size.size,
+                      size.barcode,
+                      size.legacyBarcode,
+                      generateProductSizeBarcode(product.barcode, size.size)
+                    ])
                   : [])
               ].some(
                 value =>
@@ -3691,11 +3696,25 @@ if (
 
   function productTiles(products) {
     if (!products.length) return `<div class="empty-state">Nenhum produto encontrado.</div>`;
-    return products.map(p => `<button class="product-tile" type="button" data-add-product="${p.id}" ${p.stock <= 0 ? "disabled" : ""}>
-      <strong>${escapeHTML(p.name)}</strong>
-      <span>${escapeHTML(p.sku)} • Estoque: ${p.stock}</span>
-      <span>${money(p.price)}</span>
-    </button>`).join("");
+    return products.map(p => {
+      // Produtos com grade de tamanhos/cores podem ter estoque no nível
+      // da variação e estoque principal zerado. Não bloquear a seleção
+      // enquanto existir ao menos uma variação disponível.
+      const hasAvailableVariation = Array.isArray(p.sizes) && p.sizes.some(item =>
+        state.settings.allowNegativeStock || Number(item.stock || 0) > 0
+      );
+      const hasAvailableProductStock =
+        state.settings.allowNegativeStock || Number(p.stock || 0) > 0;
+      const disabled = !hasAvailableProductStock && !hasAvailableVariation;
+      const stockLabel = Array.isArray(p.sizes) && p.sizes.length
+        ? `Estoque nas variações: ${p.sizes.reduce((sum, item) => sum + Number(item.stock || 0), 0)}`
+        : `Estoque: ${Number(p.stock || 0)}`;
+      return `<button class="product-tile" type="button" data-add-product="${p.id}" ${disabled ? "disabled" : ""}>
+        <strong>${escapeHTML(p.name)}</strong>
+        <span>${escapeHTML(p.sku || "—")} • ${stockLabel}</span>
+        <span>${money(p.price)}</span>
+      </button>`;
+    }).join("");
   }
 
   function cartLine(item) {
@@ -3764,9 +3783,18 @@ if (
 
 
             const typedSearch = normalizeBarcodeLookup(pdvSearch?.value || "");
-            const typedSize = (product.sizes || []).find(item =>
-              normalizeBarcodeLookup(item.size) === typedSearch
-            );
+            const typedSize = (product.sizes || []).find(item => {
+              const oldGeneratedBarcode = generateProductSizeBarcode(
+                product.barcode,
+                item.size
+              );
+              return (
+                normalizeBarcodeLookup(item.size) === typedSearch ||
+                normalizeBarcodeLookup(item.barcode) === typedSearch ||
+                normalizeBarcodeLookup(item.legacyBarcode) === typedSearch ||
+                normalizeBarcodeLookup(oldGeneratedBarcode) === typedSearch
+              );
+            });
             if (typedSize) {
               addScannedProduct({
                 ...product,
