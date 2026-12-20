@@ -1855,10 +1855,20 @@
         // Prioriza a variação: uma etiqueta de tamanho nunca deve cair no produto-pai.
         for (const product of activeProducts) {
           const sizes = Array.isArray(product.sizes) ? product.sizes : [];
-          const matchedSize = sizes.find(sizeItem =>
-            normalizeBarcodeLookup(sizeItem.barcode) === normalizedCode ||
-            normalizeBarcodeLookup(sizeItem.legacyBarcode) === normalizedCode
-          );
+          const matchedSize = sizes.find(sizeItem => {
+            // Compatibilidade: etiquetas antigas usam o código-base do produto
+            // acrescido da numeração (ex.: PWB123...-39/40). Versões recentes
+            // podem ter um EAN-13 próprio salvo em sizeItem.barcode.
+            const legacyGeneratedBarcode = generateProductSizeBarcode(
+              product.barcode,
+              sizeItem.size
+            );
+            return (
+              normalizeBarcodeLookup(sizeItem.barcode) === normalizedCode ||
+              normalizeBarcodeLookup(sizeItem.legacyBarcode) === normalizedCode ||
+              normalizeBarcodeLookup(legacyGeneratedBarcode) === normalizedCode
+            );
+          });
           if (matchedSize) {
             return {
               ...product,
